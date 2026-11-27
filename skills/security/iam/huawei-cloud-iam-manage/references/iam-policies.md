@@ -142,3 +142,45 @@ roles is the pragmatic alternative.
 
 > **Never use `AdministratorAccess`** for this skill's calling principal just to enable IAM management —
 > instead grant `IAMFullAccess` (+ credentials permissions) or the scoped custom policies above.
+
+## 6. Provision (Python SDK — `huawei_add_iam_user_to_group`, `huawei_provision_iam_user`)
+
+The provisioning path creates an IAM user, a user group, and the membership via IAM v5 OpenAPI signed
+by the Python SDK (AK/SK or temporary AK/SK). Grant exactly these five actions to the calling principal:
+
+| Action | Access level | Used by |
+| ------ | ------------ | ------- |
+| `iam:users:createUserV5` | Write | `CreateUserV5` — `POST /v5/users` |
+| `iam:groups:createGroupV5` | Write | `CreateGroupV5` — `POST /v5/groups` |
+| `iam:permissions:addUserToGroupV5` | Write | `AddUserToGroupV5` — `POST /v5/groups/{group_id}/add-user` |
+| `iam:users:listUsersV5` | Read | name-to-ID resolution for idempotent reuse |
+| `iam:groups:listGroupsV5` | Read | name-to-ID resolution for idempotent reuse |
+
+```json
+{
+  "Version": "5.0",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "iam:users:createUserV5",
+        "iam:groups:createGroupV5",
+        "iam:permissions:addUserToGroupV5",
+        "iam:users:listUsersV5",
+        "iam:groups:listGroupsV5"
+      ],
+      "Resource": ["*"]
+    }
+  ]
+}
+```
+
+> `AddUserToGroupV5` is authorized by `iam:permissions:addUserToGroupV5`, **not** `iam:groups:...` —
+> this is the most common mistake when writing the policy. `Resource: ["*"]` is required because IAM v5
+> identity resource ARNs are only known after creation (uid/gid).
+
+Official docs: `CreateUserV5` https://support.huaweicloud.com/api-iam/CreateUserV5.html ·
+`CreateGroupV5` https://support.huaweicloud.com/api-iam/CreateGroupV5.html ·
+`AddUserToGroupV5` https://support.huaweicloud.com/api-iam/AddUserToGroupV5.html ·
+`ListUsersV5` https://support.huaweicloud.com/api-iam/ListUsersV5.html ·
+`ListGroupsV5` https://support.huaweicloud.com/api-iam/ListGroupsV5.html

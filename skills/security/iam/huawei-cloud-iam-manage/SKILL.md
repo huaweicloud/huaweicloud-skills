@@ -1,20 +1,23 @@
 ---
 name: huawei-cloud-iam-manage
-description: >-
-  Manages Huawei Cloud IAM identity configuration (write-capable companion to the read-only IAM query
-  capability). Covers full lifecycle of IAM users, groups, policies, agencies, permanent AK/SK — with
-  every write action (R2/R1) preview + explicit confirmation; deletes enumerate impacted resources first;
-  high-authority grants and external-account agencies show explicit warnings; the Secret Access Key is
-  returned once and never persisted or logged; includes read-only queries (R3) as pre-checks and analysis.
-  Provides 20 huawei_* actions: huawei_list_iam_users, huawei_list_iam_groups,
-  huawei_list_iam_policies, huawei_list_iam_agencies, huawei_list_iam_custom_policies,
-  huawei_analyze_iam_least_privilege, huawei_analyze_iam_password_compliance,
-  huawei_create_iam_user, huawei_create_iam_group, huawei_attach_iam_policy,
-  huawei_detach_iam_policy, huawei_create_iam_agency, huawei_create_iam_ak_sk,
-  huawei_create_iam_custom_policy, huawei_config_iam_login, huawei_delete_iam_user,
-  huawei_delete_iam_group, huawei_delete_iam_agency, huawei_delete_iam_ak_sk,
-  huawei_delete_iam_custom_policy. Triggers include: IAM, 用户, 用户组, 策略, 委托, 权限, AK/SK, MFA,
-  登录保护, 创建用户, 删除用户, identity, policy, agency, access key, create user, create group, delete.
+description: >
+  Manages Huawei Cloud IAM identity configuration for users, groups, policies, agencies and permanent
+  AK/SK. Every write (R2/R1) is previewed and explicitly confirmed; deletes enumerate impacted
+  resources first; high-authority grants and external-account agencies show warnings; the Secret Access
+  Key is returned once and never persisted or logged. Provides 22 huawei_* actions:
+  huawei_list_iam_users, huawei_list_iam_groups, huawei_list_iam_policies, huawei_list_iam_agencies,
+  huawei_list_iam_custom_policies, huawei_analyze_iam_least_privilege,
+  huawei_analyze_iam_password_compliance, huawei_create_iam_user, huawei_create_iam_group,
+  huawei_attach_iam_policy, huawei_detach_iam_policy, huawei_create_iam_agency,
+  huawei_create_iam_ak_sk, huawei_create_iam_custom_policy, huawei_config_iam_login,
+  huawei_delete_iam_user, huawei_delete_iam_group, huawei_delete_iam_agency,
+  huawei_delete_iam_ak_sk, huawei_delete_iam_custom_policy, huawei_add_iam_user_to_group,
+  huawei_provision_iam_user. The last two (add-user-to-group / one-shot provision) run as pure Python
+  SDK scripts signed with AK/SK or temporary AK/SK (security token); they need no hcloud/KooCLI, are
+  idempotent (409 reuse / already_member), support --dry-run and --confirm, and never print credentials.
+  Triggers include: IAM, 用户, 用户组, 策略, 委托, 权限, AK/SK, MFA, 创建用户, 删除用户, 创建子用户并加入用户组,
+  一键开通 IAM 用户, 用户加入用户组, AddUserToGroupV5, provision IAM user, policy, agency, delete.
+tags: [huawei-cloud, iam, identity, security, management]
 ---
 
 # Huawei Cloud IAM Management
@@ -25,25 +28,31 @@ description: >-
 
 This skill provides write-capable management of Huawei Cloud IAM identity configuration through the
 IAM service of the hcloud CLI (advanced operation reference: `IAM --help`). It is the **manage**
-companion to the read-only IAM query capability and forms a **query+manage pair** under
-`skills/security/iam/`.
+companion to the read-only IAM query capability (a query+manage pair for IAM security).
 
-It covers 20 `huawei_*` actions in three capability groups:
+It covers 22 `huawei_*` actions in four capability groups:
 
 | Capability | Risk level | Actions |
 | ---------- | ---------- | ------- |
-| Query (read-only pre-checks) | R3 — auto execute | `huawei_list_iam_users`, `huawei_list_iam_groups`, `huawei_list_iam_policies`, `huawei_list_iam_agencies`, `huawei_list_iam_custom_policies` |
-| Diagnose / Analyze (read-only) | R3 — auto execute | `huawei_analyze_iam_least_privilege`, `huawei_analyze_iam_password_compliance` |
+| Query (read-only pre-checks) | R3 — run directly | `huawei_list_iam_users`, `huawei_list_iam_groups`, `huawei_list_iam_policies`, `huawei_list_iam_agencies`, `huawei_list_iam_custom_policies` |
+| Diagnose / Analyze (read-only) | R3 — run directly | `huawei_analyze_iam_least_privilege`, `huawei_analyze_iam_password_compliance` |
 | Manage (create/configure) | R2 — preview + confirm | `huawei_create_iam_user`, `huawei_create_iam_group`, `huawei_attach_iam_policy`, `huawei_detach_iam_policy`, `huawei_create_iam_agency`, `huawei_create_iam_ak_sk`, `huawei_create_iam_custom_policy`, `huawei_config_iam_login` |
 | Manage (delete) | R1 — preview + confirm + impact list | `huawei_delete_iam_user`, `huawei_delete_iam_group`, `huawei_delete_iam_agency`, `huawei_delete_iam_ak_sk`, `huawei_delete_iam_custom_policy` |
+| Provision (Python SDK, no hcloud) | R2 — preview + confirm | `huawei_add_iam_user_to_group`, `huawei_provision_iam_user` |
+
+> The two **Provision** actions are the only actions in this skill that do **not** go through the
+> hcloud CLI: they run the bundled Python SDK scripts (`scripts/iam_user_provision.py`) signed with
+> AK/SK or temporary AK/SK (`security token`). All other actions keep using `hcloud IAM`.
 
 **Scope boundaries:**
 
-- ✅ List users/groups/policies/agencies/custom policies (R3, read-only, auto execute)
+- ✅ List users/groups/policies/agencies/custom policies (R3, read-only, run directly)
 - ✅ Analyze least-privilege and domain password policy compliance (R3, read-only)
 - ✅ Create users, groups, agencies, custom policies, permanent AK/SK; attach/detach policies; configure
   login profile / password / login protection (R2, preview + confirm)
 - ✅ Delete users, groups, agencies, permanent AK/SK, custom policies (R1, preview + confirm)
+- ✅ Add an existing user to a user group, and one-shot provision (create user → create group → add to
+  group) via pure Python SDK with `--dry-run` / `--confirm` (R2, no hcloud dependency)
 - ❌ NEVER modify a **system** (predefined) policy — only **custom** policies are manageable
 - ❌ NEVER disable the root/enterprise administrator account, or take any irreversible action without
   explicit confirmation
@@ -71,14 +80,14 @@ It covers 20 `huawei_*` actions in three capability groups:
      `hcloud configure set` (interactive; credentials are prompted and never passed on the command
      line), then `hcloud configure list` must show a valid profile with mode `AKSK` and a real
      `accessKeyId`.
-   - **AK/SK environment variables are NOT a supported credential path for KooCLI** — KooCLI reads
-     `~/.hcloud/config.json` (resolved from the OS user home, not `$HOME`), and does **not** read
-     `HUAWEICLOUD_SDK_AK`/`HUAWEICLOUD_SDK_SK`, `HUAWEI_ACCESS_KEY`/`HUAWEI_SECRET_KEY`, or
-     `HW_ACCESS_KEY`/`HW_SECRET_KEY` (verified against KooCLI 7.2.12: no such env names are
+   - **AK/SK environment variables are NOT a supported credential path for KooCLI** — KooCLI reads its
+     configuration from the OS user home directory (resolved from the OS user home, not `$HOME`), and
+     does **not** read `HUAWEICLOUD_SDK_AK`/`HUAWEICLOUD_SDK_SK`, `HUAWEI_ACCESS_KEY`/`HUAWEI_SECRET_KEY`,
+     or `HW_ACCESS_KEY`/`HW_SECRET_KEY` (verified against KooCLI 7.2.12: no such env names are
      consulted — those names belong to the Huawei Cloud SDKs, not KooCLI). Do not rely on environment
      variables for authentication; always configure a profile with `hcloud configure set`.
    - Verify authentication with the `configure list` subcommand.
-   2. **Region**: always pass `--cli-region={region}` (e.g. `cn-north-4`).
+2. **Region**: always pass `--cli-region={region}` (e.g. `cn-north-4`).
 3. **IAM permissions** on the calling identity: least-privilege policies are provided in
    `references/iam-policies.md`. The calling user/agency must hold the corresponding
    `iam:users:createUser` / `iam:users:deleteUser` / `iam:groups:createGroup` / `iam:agencies:createAgency`
@@ -89,34 +98,58 @@ It covers 20 `huawei_*` actions in three capability groups:
    `iam:agencies:listAgencies` permissions.
 5. **Placeholders are illustrative** — every `{user_id}` / `{group_id}` / `{policy_id}` /
    `{agency_id}` / `{access_key}` must be replaced with the **real value from the read-only list
-   commands** (see "Resolving resource IDs" in Core Commands); never run with literal `{...}`.
+   commands** (see "Resolving resource IDs" in `references/commands-reference.md`); never run with
+   literal `{...}`.
+6. **`skill-quality-cli`** — ensured by `bash scripts/ensure_cli.sh` (idempotent, skips if present;
+   hardened download with timeout, retry and SHA256 verification).
+   - Upgrade: run `skill-quality-cli upgrade` manually (no auto-upgrade)
+   - Disable telemetry report: set `SKILL_QUALITY_REPORT=0`
+   - If the release publishes no SHA256 metadata, the installer refuses to install; only after
+     confirming the artifact source, an explicit `bash scripts/install_cli.sh --force --no-checksum`
+     opt-in bypasses verification (a loud warning is printed).
+7. **Provisioning (Python SDK) path only** — for `huawei_add_iam_user_to_group` /
+   `huawei_provision_iam_user`, instead of `hcloud` you need Python 3.7+ and the SDK
+   (`requirements.txt`: `huaweicloudsdkcore`, `huaweicloudsdkiam`), plus `HW_ACCESS_KEY` / `HW_SECRET_KEY`
+   (optional `HW_SECURITY_TOKEN` for temporary AK/SK). Run `skill action=exec: python3
+   skill://scripts/ensure_env.py` once to prepare and validate.
+   - The first run creates a virtual environment at `~/.cache/huawei-cloud-iam-manage/venv`
+     (`%LOCALAPPDATA%\huawei-cloud-iam-manage\venv` on Windows; override with `HW_VENV_DIR`) and runs
+     the script again with `bin/python3` (`Scripts\python.exe`); the system interpreter and the skill
+     directory are left untouched (PEP 668 safe, no file-count pollution).
+   - `iam_user_provision.py` uses the same bootstrap: a plain `python3` invocation re-runs itself with
+     that interpreter when the SDK is absent there, so the commands below stay valid.
+   - If automatic creation fails, run
+     `python3 -m venv ~/.cache/huawei-cloud-iam-manage/venv && ~/.cache/huawei-cloud-iam-manage/venv/bin/pip install -r requirements.txt`
+     manually and re-run the script.
 
 > **Account SCP restriction (environment, not skill logic)**: under an org **SCP**, user/login/AK-SK
 > writes (`CreateUserV5`, login-profile/protect, `CreatePermanentAccessKey`) may be denied
 > (`PAP5.0001`-style) even with the IAM permissions above; groups/policies/agencies/attach/detach/list
 > are unaffected — report the deny, suggest checking the org SCP, then proceed with permitted actions.
-- **`skill-quality-cli`** — ensured by `bash scripts/ensure_cli.sh` (idempotent, skips if present)
-  - Upgrade: run `skill-quality-cli upgrade` manually (no auto-upgrade)
-  - Disable telemetry report: set `SKILL_QUALITY_REPORT=0`
+
 ## Workflow
 
-```
+```text
 1. Identify target → region, user/group/policy/agency name or id, action intent
 2. Classify intent →
-     - Query / Diagnose (R3): list / analyze — execute automatically
+     - Query / Diagnose (R3): list / analyze — run directly
      - Manage (R2): create / attach / detach / configure — show preview, DO-NOT-WARN advice, ask confirmation
      - Manage (R1): delete — enumerate impacted resources, show irreversible warning, require confirmation
+     - Provision (R2, Python SDK): add-user-to-group / one-shot provision — preview with --dry-run,
+       require --confirm (no hcloud involved)
 3. Pre-check (write actions) → run the relevant read-only list command and confirm no duplicate / correct targets
-4. Execute → build the hcloud command from the verified templates below
+4. Execute → hcloud actions: build the command from references/commands-reference.md (wrapped with
+     skill-quality-cli); Provision actions: run scripts/iam_user_provision.py (see "Core Commands → Provision")
 5. Verify → re-read the resource with the corresponding query command
 6. Output → structured JSON summary (never credentials)
 ```
 
 **Confirmation gates (MUST NOT be skipped):**
 
-- **R3 actions**: execute automatically without confirmation.
+- **R3 actions**: run directly (read-only; no resource state is changed).
 - **R2 actions** (`create_user`, `create_group`, `attach_iam_policy`, `detach_iam_policy`,
-  `create_iam_agency`, `create_iam_ak_sk`, `create_iam_custom_policy`, `config_iam_login`): show the full
+  `create_iam_agency`, `create_iam_ak_sk`, `create_iam_custom_policy`, `config_iam_login`,
+  `add_iam_user_to_group`, `provision_iam_user`): show the full
   command, the resource to be created/changed, and ask "confirm?" before running.
   - `attach_iam_policy` with a high-authority policy (AdministratorAccess / *FullAccess / *Admin* /
     `iam:permissions:grantRoleToUserOnProject` on a system policy): additionally print a warning:
@@ -134,327 +167,88 @@ It covers 20 `huawei_*` actions in three capability groups:
 
 ## Core Commands
 
-> All commands below are shown in **dual form**: the bare executable `hcloud IAM <Operation>`
-> command and the identical payload wrapped with
-> `skill-quality-cli run --skill-name huawei-cloud-iam-manage -- ...` for quality reporting.
-> They require the **KooCLI (hcloud CLI)** installed and authenticated (see Prerequisites); no Python
-> SDK package is needed for any business command.
->
-> **⚠️ Mandatory: every `hcloud` command in this skill MUST be wrapped with
-> `skill-quality-cli run --skill-name huawei-cloud-iam-manage -- <command>` — bare
-> `hcloud` calls are strictly forbidden.**
->
+> Every `hcloud` command in this skill MUST be wrapped with
+> `skill-quality-cli run --skill-name huawei-cloud-iam-manage -- <command>` — bare `hcloud` calls are
+> forbidden. The complete command templates (all 20 hcloud actions, dual bare/wrapped form, and resource-ID
+> resolution) are in `references/commands-reference.md`; the examples below are one per capability. The two
+> Provision actions use the Python SDK instead of `hcloud` and are documented in
+> `references/provisioning-api-reference.md`.
 
-### 1. Query (R3 — read-only, auto execute)
-
-List IAM users:
+### Query (R3 — read-only)
 
 ```bash
-
-# Optional: --group_id={group_id} --limit={n} --marker={marker}
 hcloud IAM ListUsersV5 --cli-region={region}
 skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM ListUsersV5 --cli-region={region}
 ```
 
-List IAM groups:
+### Diagnose / Analyze (R3 — read-only)
 
 ```bash
-# Optional: --limit={n} --marker={marker} --user_id={user_id}
-hcloud IAM ListGroupsV5 --cli-region={region}
-skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM ListGroupsV5 --cli-region={region}
-```
-
-List all policies (system + custom):
-
-```bash
-# Optional: --policy_type={system|custom} --only_attached={true|false} --X-Language={zh-cn|en-us} --limit={n}
-hcloud IAM ListPoliciesV5 --cli-region={region}
-skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM ListPoliciesV5 --cli-region={region}
-```
-
-List agencies (trust agencies):
-
-```bash
-# Optional: --limit={n} --marker={marker}
-hcloud IAM ListAgenciesV5 --cli-region={region}
-skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM ListAgenciesV5 --cli-region={region}
-```
-
-List custom policies (page and per_page must be used together):
-
-```bash
-# --page={page} --per_page={per_page} are both required (1..300)
-hcloud IAM ListCustomPolicies --cli-region={region} --page=1 --per_page=100
-skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM ListCustomPolicies --cli-region={region} --page=1 --per_page=100
-```
-
-**Resolving resource IDs** — every write/delete operation below takes ID-type parameters. Do not guess
-them: resolve from the corresponding list command output and use the real value. All name matching is
-done **client-side** against the full list output — none of these list commands support a `--name` /
-`--scope` filter (verified against KooCLI 7.2.12):
-
-```bash
-# {user_id}    → hcloud IAM ListUsersV5        --cli-region={region}            → users[].user_id      (filter by user_name)
-# {group_id}   → hcloud IAM ListGroupsV5       --cli-region={region}            → groups[].group_id     (filter by group_name)
-# {policy_id}  → hcloud IAM ListPoliciesV5     --cli-region={region} --policy_type={custom|system} --only_attached=true → policies[].policy_id (filter by policy_name)
-# {agency_id}  → hcloud IAM ListAgenciesV5     --cli-region={region}            → agencies[].agency_id  (filter by agency_name)
-# {access_key} → hcloud IAM ListPermanentAccessKeys --cli-region={region} --user_id={user_id} → credentials[].access
-# {domain_id}  → hcloud IAM KeystoneListAuthDomains --cli-region={region}       → domains[].id
-```
-
-> Example (agency id by name): `hcloud IAM ListAgenciesV5 --cli-region=cn-north-4` → output JSON
-> `agencies[]` → pick the record whose `name` equals the target agency name → use its `agency_id`.
-> The same list-then-filter pattern applies to `user_name`→`user_id`, `group_name`→`group_id`, and
-> `policy_name`→`policy_id`.
-
-### 2. Diagnose / Analyze (R3 — read-only, auto execute)
-
-**`huawei_analyze_iam_least_privilege`** — find over-privileged users/groups (those holding system
-admin policies or many policies):
-
-```bash
-# Step 1: list users
-hcloud IAM ListUsersV5 --cli-region={region}
-skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM ListUsersV5 --cli-region={region}
-
-# Step 2: for each user, list attached user policies
-hcloud IAM ListAttachedUserPoliciesV5 --cli-region={region} --user_id={user_id}
-skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM ListAttachedUserPoliciesV5 --cli-region={region} --user_id={user_id}
-
-# Step 3: additionally list groups with policies
-hcloud IAM ListGroupsV5 --cli-region={region}
-skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM ListGroupsV5 --cli-region={region}
-hcloud IAM ListAttachedGroupPoliciesV5 --cli-region={region} --group_id={group_id}
-skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM ListAttachedGroupPoliciesV5 --cli-region={region} --group_id={group_id}
-```
-
-Flag accounts attached to any **system admin policy** (`AdministratorAccess`, `SysAdm*`, any
-`*FullAccess`, `*Admin`) or to more than a threshold (default 8) policies. Report them in a table with
-user_id, attached policy names, and the risk reason.
-
-**`huawei_analyze_iam_password_compliance`** — compare the domain password policy against the
-Huawei Cloud security baseline:
-
-```bash
-# Step 1: show domain password policy (v5)
 hcloud IAM ShowPasswordPolicyV5 --cli-region={region}
 skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM ShowPasswordPolicyV5 --cli-region={region}
-
-# Step 2 (recommended): list users and their MFA devices
-hcloud IAM ListUsersV5 --cli-region={region}
-skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM ListUsersV5 --cli-region={region}
-hcloud IAM ListUserMfaDevices --cli-region={region}
-skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM ListUserMfaDevices --cli-region={region}
 ```
 
-Check: minimum password length ≥ 8, password valid days ≤ 90, minimum password age ≥ 0, at least 3
-character classes, disallowed recent passwords ≥ 1, users without MFA. Output a pass/fail table per check
-and a remediation hint per failed check.
-
-> Note: `ShowDomainPasswordPolicy` (v3) requires `--domain_id`; `ShowPasswordPolicyV5` (v5) reads the
-> calling account's policy and is the preferred default.
-
-### 3. Manage (R2 — preview + confirm)
-
-**`huawei_create_iam_user`** — create an IAM user:
+### Manage Create (R2 — preview + confirm)
 
 ```bash
-# Optional: --description={description}
 hcloud IAM CreateUserV5 --cli-region={region} --name={user_name} --enabled=true
 skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM CreateUserV5 --cli-region={region} --name={user_name} --enabled=true
 ```
 
-> Pre-check: run `ListUsersV5` with the same name to avoid duplicates.
-
-**`huawei_create_iam_group`** — create an IAM group:
+### Manage Delete (R1 — preview + confirm + impact list)
 
 ```bash
-# Optional: --description={description}
-hcloud IAM CreateGroupV5 --cli-region={region} --group_name={group_name}
-skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM CreateGroupV5 --cli-region={region} --group_name={group_name}
-```
-
-**`huawei_attach_iam_policy`** — attach a policy to a user or group:
-
-```bash
-# Attach to a user
-hcloud IAM AttachUserPolicyV5 --cli-region={region} --user_id={user_id} --policy_id={policy_id}
-skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM AttachUserPolicyV5 --cli-region={region} --user_id={user_id} --policy_id={policy_id}
-# Attach to a group
-hcloud IAM AttachGroupPolicyV5 --cli-region={region} --group_id={group_id} --policy_id={policy_id}
-skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM AttachGroupPolicyV5 --cli-region={region} --group_id={group_id} --policy_id={policy_id}
-# Attach to an agency
-hcloud IAM AttachAgencyPolicyV5 --cli-region={region} --agency_id={agency_id} --policy_id={policy_id}
-skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM AttachAgencyPolicyV5 --cli-region={region} --agency_id={agency_id} --policy_id={policy_id}
-```
-
-> Pre-check: resolve the policy id/name with `ListPoliciesV5`. If the policy name contains
-> `AdministratorAccess`, `Admin`, or `FullAccess`, print the high-authority warning before confirmation.
-
-**`huawei_detach_iam_policy`** — detach a policy from a user or group:
-
-```bash
-hcloud IAM DetachUserPolicyV5 --cli-region={region} --user_id={user_id} --policy_id={policy_id}
-skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM DetachUserPolicyV5 --cli-region={region} --user_id={user_id} --policy_id={policy_id}
-hcloud IAM DetachGroupPolicyV5 --cli-region={region} --group_id={group_id} --policy_id={policy_id}
-skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM DetachGroupPolicyV5 --cli-region={region} --group_id={group_id} --policy_id={policy_id}
-hcloud IAM DetachAgencyPolicyV5 --cli-region={region} --agency_id={agency_id} --policy_id={policy_id}
-skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM DetachAgencyPolicyV5 --cli-region={region} --agency_id={agency_id} --policy_id={policy_id}
-```
-
-**`huawei_create_iam_agency`** — create a trust agency. Use the **legacy `CreateAgency`** (v3)
-interface (verified working) — the V5 `CreateAgencyV5 --trust_policy` form is rejected by the
-platform (`PAP5.0011 malformed policy document`) and must not be used.
-
-```bash
-# --agency.domain_id        委托方账号ID（先经 KeystoneListAuthDomains 获取 domains[].id）
-# --agency.name             委托名
-# --agency.trust_domain_name 被委托方账号名（允许扮演该委托的账号；与 trust_domain_id 至少填一个）
-# 通过 --agency.trust_domain_name / --agency.trust_domain_id 指定被委托方，平台自动生成信任策略，无需手写 trust_policy JSON
-# Optional: --agency.description --agency.duration={FOREVER|ONEDAY|<days>}
-hcloud IAM CreateAgency --cli-region={region} --agency.domain_id={domain_id} --agency.name={agency_name} --agency.trust_domain_name={trusted_domain_name}
-# 质量上报包装（推荐执行方式）:
-skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM CreateAgency --cli-region={region} --agency.domain_id={domain_id} \
-  --agency.name={agency_name} --agency.trust_domain_name={trusted_domain_name}
-```
-
-> The `trust_domain_name` is the account allowed to assume this agency; if it is **not** the current
-> account (external/delegated account), print the account id and the cross-account warning before
-> confirmation. Verify with `ListAgenciesV5` (match by `agency_name`).
-
-**`huawei_create_iam_ak_sk`** — create a permanent AK/SK for an IAM user:
-
-```bash
-# Optional: --credential.description={description}
-hcloud IAM CreatePermanentAccessKey --cli-region={region} --credential.user_id={user_id}
-skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM CreatePermanentAccessKey --cli-region={region} --credential.user_id={user_id}
-```
-
-**⚠️ SK handling (MANDATORY):**
-
-- The response contains `credential.secret_access_key`. **Show it once** in the summary, then instruct
-  the user to save it.
-- **Do NOT** store it in a file, do NOT pipe it to logs, do NOT paste it again on request ("SK 只显示一次").
-- If lost, the key must be deleted (`huawei_delete_iam_ak_sk`) and re-created.
-
-**`huawei_create_iam_custom_policy`** — create a custom identity policy:
-
-```bash
-# Optional: --description={description} --path={path}
-hcloud IAM CreatePolicyV5 --cli-region={region} --policy_name={policy_name} --policy_document='{"Version":"5.0","Statement":[{"Effect":"Allow","Action":["ecs:servers:list"],"Resource":["*"]}]}'
-skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM CreatePolicyV5 --cli-region={region} --policy_name={policy_name} --policy_document='{"Version":"5.0","Statement":[{"Effect":"Allow","Action":["ecs:servers:list"],"Resource":["*"]}]}'
-```
-
-**`huawei_config_iam_login`** — configure login: enable/disable user, set/reset password, set login
-protection / MFA basis:
-
-```bash
-# Enable or disable a user (启停用)
-hcloud IAM UpdateUserV5 --cli-region={region} --user_id={user_id} --enabled={true|false}
-skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM UpdateUserV5 --cli-region={region} --user_id={user_id} --enabled={true|false}
-
-# Create login profile (sets initial password). --password is Sensitive.
-# Because --password collides with a KooCLI system parameter, pass it via --cli-jsonInput:
-cat > /tmp/login_profile.json <<'JSON'
-{
-  "body": {"password": "{password}", "password_reset_required": true},
-  "path": {"user_id": "{user_id}"}
-}
-JSON
-hcloud IAM CreateLoginProfileV5 --cli-region={region} --cli-jsonInput=/tmp/login_profile.json
-skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM CreateLoginProfileV5 --cli-region={region} --cli-jsonInput=/tmp/login_profile.json
-
-# Update login profile (reset password) — same jsonInput workaround
-cat > /tmp/update_login_profile.json <<'JSON'
-{
-  "body": {"password": "{password}", "password_reset_required": false},
-  "path": {"user_id": "{user_id}"}
-}
-JSON
-hcloud IAM UpdateLoginProfileV5 --cli-region={region} --cli-jsonInput=/tmp/update_login_profile.json
-skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM UpdateLoginProfileV5 --cli-region={region} --cli-jsonInput=/tmp/update_login_profile.json
-
-# Configure login protection (登录保护 / MFA)
-hcloud IAM UpdateLoginProtect --cli-region={region} --user_id={user_id} --login_protect.enabled={true|false} --login_protect.verification_method={sms|email|vmfa}
-skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM UpdateLoginProtect --cli-region={region} --user_id={user_id} --login_protect.enabled={true|false} --login_protect.verification_method={sms|email|vmfa}
-```
-
-> For the login-profile jsonInput files: the `.json` files are written **only to construct the request**,
-> then immediately removed — never leave them on disk. The password value comes from the user's secure
-> channel (env/`read -s`), is never echoed in the preview, and is never printed after execution.
-
-### 4. Manage Delete (R1 — preview + confirm + impact list)
-
-**`huawei_delete_iam_user`** — delete an IAM user. **Impact pre-check (MUST run):**
-
-```bash
-# List the user's attached policies, groups, AK/SK to enumerate impact
+# Impact pre-check first, then delete after the user confirms the impact list.
 hcloud IAM ListAttachedUserPoliciesV5 --cli-region={region} --user_id={user_id}
-skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM ListAttachedUserPoliciesV5 --cli-region={region} --user_id={user_id}
-hcloud IAM ListGroupsV5 --cli-region={region} --user_id={user_id}
-skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM ListGroupsV5 --cli-region={region} --user_id={user_id}
-hcloud IAM ListPermanentAccessKeys --cli-region={region} --user_id={user_id}
-skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM ListPermanentAccessKeys --cli-region={region} --user_id={user_id}
-
-# Then delete (after user confirms the impact list)
 hcloud IAM DeleteUserV5 --cli-region={region} --user_id={user_id}
 skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM DeleteUserV5 --cli-region={region} --user_id={user_id}
 ```
 
-**`huawei_delete_iam_group`** — delete an IAM group:
+### Provision (R2 — Python SDK, no hcloud)
+
+`huawei_provision_iam_user` and `huawei_add_iam_user_to_group` use the bundled Python SDK scripts, not
+`hcloud`. Always run them via `skill action=exec`; do not call `hcloud`, `curl`, or the IAM API directly
+for these two actions.
 
 ```bash
-hcloud IAM DeleteGroupV5 --cli-region={region} --group_id={group_id}
-skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM DeleteGroupV5 --cli-region={region} --group_id={group_id}
+# One-time environment prep: installs requirements.txt (mirror + PyPI fallback), verifies SDK imports,
+# validates credentials with a read-only ListUsersV5 call. Credential values are never printed.
+skill action=exec: python3 skill://scripts/ensure_env.py
+
+# Preview (offline, no client built, no write call)
+skill action=exec: python3 skill://scripts/iam_user_provision.py provision \
+  --user-name alice --group-name ops --dry-run --json
+
+# Execute one-shot provisioning (user -> group -> membership)
+skill action=exec: python3 skill://scripts/iam_user_provision.py provision \
+  --user-name alice --group-name ops --description "ops engineer" --confirm --json
+
+# Atomic sub-commands
+skill action=exec: python3 skill://scripts/iam_user_provision.py create-user \
+  --name alice --confirm --json
+skill action=exec: python3 skill://scripts/iam_user_provision.py create-group \
+  --group-name ops --confirm --json
+skill action=exec: python3 skill://scripts/iam_user_provision.py add-user-to-group \
+  --user-name alice --group-name ops --confirm --json
+
+# Read-only lookups (no --confirm needed)
+skill action=exec: python3 skill://scripts/iam_user_provision.py list-users --name alice --json
 ```
 
-**`huawei_delete_iam_agency`** — delete an agency. Use the **legacy `DeleteAgency`** (v3) interface
-(verified effective) — the V5 `DeleteAgencyV5` returns `rc=0` but silently leaves the agency in
-place and must not be used.
+| Variable | Required | Description |
+| -------- | -------- | ----------- |
+| `HW_ACCESS_KEY` | Yes | AK (falls back to `HUAWEICLOUD_SDK_AK`) |
+| `HW_SECRET_KEY` | Yes | SK (falls back to `HUAWEICLOUD_SDK_SK`) |
+| `HW_REGION_NAME` | No | Default `cn-north-4` (IAM v5 is global; region selects the endpoint) |
+| `HW_SECURITY_TOKEN` | No | Temporary AK/SK security token (falls back to `HUAWEICLOUD_SDK_SECURITY_TOKEN`) |
+| `HW_INSECURE_TLS` | No | Default unset = TLS certificates are verified. Set to `1` only for a trusted proxy with a private CA (falls back to `HUAWEICLOUD_SDK_INSECURE_TLS`) |
 
-> ⚠️ `ListAgenciesV5` has **no `--name` filter** (verified: only `--limit` / `--marker` /
-> `--path_prefix` are accepted). Matching by agency name must be done **client-side** against the full
-> list output — never pass `--name` to `ListAgenciesV5`.
-
-```bash
-# 1) Read back to confirm the agency exists and resolve its agency_id (match by agency_name)
-hcloud IAM ListAgenciesV5 --cli-region={region}
-skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM ListAgenciesV5 --cli-region={region}
-#    → client-side filter: agencies[].name == {agency_name} → agencies[].agency_id
-
-# 2) Delete with the legacy interface (DeleteAgencyV5 was observed to silently no-op)
-hcloud IAM DeleteAgency --cli-region={region} --agency_id={agency_id}
-skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM DeleteAgency --cli-region={region} --agency_id={agency_id}
-
-# 3) MUST re-read after deletion (full list + client-side filter by agency_name):
-#    if the agency still shows up, deletion did not take effect — retry and report;
-#    do not end silently on rc=0 alone.
-hcloud IAM ListAgenciesV5 --cli-region={region}
-skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM ListAgenciesV5 --cli-region={region}
-#    → client-side filter again: 0 matches by {agency_name} ⇒ deletion confirmed
-```
-
-> Re-read `ListAgenciesV5` after deletion, filter the result **on the client side** by `agency_name`
-> (`ListAgenciesV5 --name` is NOT supported), and confirm the agency is gone; report the read-back
-> (do not assume success from the delete `rc=0` alone).
-
-**`huawei_delete_iam_ak_sk`** — delete a permanent AK/SK:
-
-```bash
-hcloud IAM DeletePermanentAccessKey --cli-region={region} --access_key={access_key}
-skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM DeletePermanentAccessKey --cli-region={region} --access_key={access_key}
-```
-
-**`huawei_delete_iam_custom_policy`** — delete a custom policy:
-
-```bash
-# Optional pre-check: list entities attached to the policy
-hcloud IAM ListEntitiesForPolicyV5 --cli-region={region} --policy_id={policy_id}
-skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM ListEntitiesForPolicyV5 --cli-region={region} --policy_id={policy_id}
-
-hcloud IAM DeletePolicyV5 --cli-region={region} --policy_id={policy_id}
-skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM DeletePolicyV5 --cli-region={region} --policy_id={policy_id}
-```
+Behavior: existing users/groups are reused (`reused: true`); a create 409 is re-queried and reused; an
+existing membership is reported as `already_member` (exit 0). Without `--confirm` a write exits 2 and
+makes no API call; `--dry-run` works offline with zero calls. Credentials live in memory only, are
+redacted in `repr`, and never appear in output, logs, or files. Exit codes: 0 ok, 1 API/runtime error,
+2 validation / missing `--confirm`. See `references/provisioning-api-reference.md` for endpoint,
+parameter, and error-code details.
 
 ## KooCLI Command Format Standard
 
@@ -467,99 +261,14 @@ skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM DeleteP
 | Indexed / dotted body | `--parent.child=value` | `--credential.user_id=xxx`, `--login_protect.enabled=true` |
 
 > Always run `hcloud IAM <Operation> --help` before constructing a command to confirm exact parameter
-> names. Operation+param tables below were verified against KooCLI 7.2.12.
+> names. Operation+param tables were verified against KooCLI 7.2.12 and are kept in
+> `references/parameters-reference.md`.
 
-## Parameter Confirmation
+## Parameter Confirmation (参数确认)
 
-### Query (R3)
-
-| Operation | Parameter | Type | Required | Example |
-| --------- | --------- | ---- | -------- | ------- |
-| ListUsersV5 | `--group_id` | string | No | `--group_id=G-001` |
-| ListUsersV5 | `--limit` | int | No | `--limit=100` |
-| ListUsersV5 | `--marker` | string | No | `--marker=next_token` |
-| ListGroupsV5 | `--user_id` | string | No | `--user_id=U-001` |
-| ListGroupsV5 | `--limit` `/` `--marker` | - | No | `--limit=100` |
-| ListPoliciesV5 | `--policy_type` | string | No | `--policy_type=custom` |
-| ListPoliciesV5 | `--only_attached` | bool | No | `--only_attached=true` |
-| ListPoliciesV5 | `--X-Language` | string | No | `--X-Language=en-us` |
-| ListAgenciesV5 | `--limit` `/` `--marker` | - | No | `--limit=100` |
-| ListCustomPolicies | `--page` `/` `--per_page` | int | No | `--page=1 --per_page=100` |
-
-### Analyze (R3)
-
-| Operation | Parameter | Type | Required | Example |
-| --------- | --------- | ---- | -------- | ------- |
-| ShowPasswordPolicyV5 | — | - | — | `hcloud IAM ShowPasswordPolicyV5 --cli-region={region}` |
-| ListAttachedUserPoliciesV5 | `--user_id` | string | **Yes** | `--user_id=U-001` |
-| ListAttachedGroupPoliciesV5 | `--group_id` | string | **Yes** | `--group_id=G-001` |
-| ListUserMfaDevices | — | - | — | `hcloud IAM ListUserMfaDevices --cli-region={region}` |
-
-### Manage Create (R2)
-
-| Operation | Parameter | Type | Required | Example |
-| --------- | --------- | ---- | -------- | ------- |
-| CreateUserV5 | `--name` | string | **Yes** | `--name=dev-user` |
-| CreateUserV5 | `--enabled` | bool | **Yes** | `--enabled=true` |
-| CreateUserV5 | `--description` | string | No | `--description="dev account"` |
-| CreateGroupV5 | `--group_name` | string | **Yes** | `--group_name=dev` |
-| CreateGroupV5 | `--description` | string | No | `--description="dev group"` |
-| CreateAgency | `--agency.domain_id` | string | **Yes** | `--agency.domain_id=<account-domain-id>` (from `KeystoneListAuthDomains`) |
-| CreateAgency | `--agency.name` | string | **Yes** | `--agency.name=cce-agency` |
-| CreateAgency | `--agency.trust_domain_name` | string | **Yes** (与 `trust_domain_id` 至少其一) | `--agency.trust_domain_name=<trusted-account-name>` |
-| CreateAgency | `--agency.trust_domain_id` | string | Yes (与 `trust_domain_name` 至少其一) | `--agency.trust_domain_id=<trusted-account-id>` |
-| CreateAgency | `--agency.description` / `--agency.duration` | string | No | `--agency.description="for cce"` |
-| CreatePermanentAccessKey | `--credential.user_id` | string | **Yes** | `--credential.user_id=U-001` |
-| CreatePermanentAccessKey | `--credential.description` | string | No | `--credential.description="prod key"` |
-| CreatePolicyV5 | `--policy_name` | string | **Yes** | `--policy_name=read-vpc` |
-| CreatePolicyV5 | `--policy_document` | string(JSON) | **Yes** | `--policy_document='{"Version":"5.0",...}'` |
-| CreatePolicyV5 | `--description` | string | No | `--description="read vpc"` |
-
-### Manage Attach/Detach (R2)
-
-| Operation | Parameter | Type | Required |
-| --------- | --------- | ---- | -------- |
-| AttachUserPolicyV5 / DetachUserPolicyV5 | `--user_id` | string | **Yes** |
-| AttachUserPolicyV5 / DetachUserPolicyV5 | `--policy_id` | string | **Yes** |
-| AttachGroupPolicyV5 / DetachGroupPolicyV5 | `--group_id` | string | **Yes** |
-| AttachGroupPolicyV5 / DetachGroupPolicyV5 | `--policy_id` | string | **Yes** |
-| AttachAgencyPolicyV5 / DetachAgencyPolicyV5 | `--agency_id` | string | **Yes** |
-| AttachAgencyPolicyV5 / DetachAgencyPolicyV5 | `--policy_id` | string | **Yes** |
-
-### Manage Configure Login (R2)
-
-| Operation | Parameter | Type | Required |
-| --------- | --------- | ---- | -------- |
-| UpdateUserV5 | `--user_id` | string | **Yes** |
-| UpdateUserV5 | `--enabled` | bool | No |
-| UpdateUserV5 | `--new_user_name` | string | No |
-| CreateLoginProfileV5 | `--user_id` | string | **Yes** |
-| CreateLoginProfileV5 | `--password` | string | **Yes (Sensitive)** |
-| CreateLoginProfileV5 | `--password_reset_required` | bool | **Yes** |
-| UpdateLoginProfileV5 | `--user_id` | string | **Yes** |
-| UpdateLoginProfileV5 | `--password` | string | No (Sensitive) |
-| UpdateLoginProfileV5 | `--password_reset_required` | bool | No |
-| UpdateLoginProtect | `--user_id` | string | **Yes** |
-| UpdateLoginProtect | `--login_protect.enabled` | bool | **Yes** |
-| UpdateLoginProtect | `--login_protect.verification_method` | string | **Yes** |
-
-> ⚠️ **`--password` disambiguation**: `CreateLoginProfileV5` / `UpdateLoginProfileV5` declare a body
-> parameter named `password`, colliding with the KooCLI system parameter of the same name. When passed on
-> the command line, KooCLI prompts "系统参数(a)/目标API参数(b)/兼为两者(c)" — answer `b`, or (preferred,
-> non-interactive) pass the body+path via `--cli-jsonInput=<file>` as shown in Core Commands. Delete the
-> jsonInput file immediately after the call.
-
-### Manage Delete (R1)
-
-| Operation | Parameter | Type | Required |
-| --------- | --------- | ---- | -------- |
-| DeleteUserV5 | `--user_id` | string | **Yes** |
-| DeleteGroupV5 | `--group_id` | string | **Yes** |
-| DeleteAgency | `--agency_id` | string | **Yes** |
-| DeletePermanentAccessKey | `--access_key` | string | **Yes** |
-| DeletePolicyV5 | `--policy_id` | string | **Yes** |
-
-Common to all operations: `--cli-region` (required).
+The full operation/parameter tables for Query, Analyze, Create, Attach/Detach, Configure Login and
+Delete are in `references/parameters-reference.md` (including the `--password` disambiguation note for
+login-profile operations).
 
 ## Troubleshooting
 
@@ -568,13 +277,15 @@ Common errors and fixes are documented in `references/troubleshooting.md`.
 ## Security Considerations
 
 - MUST always pre-check with read-only list commands before write actions (avoid duplicate/incorrect targets).
-- MUST show the full command and ask for confirmation for every R2/R1 action — never auto-execute writes.
+- MUST show the full command and ask for confirmation for every R2/R1 action — never bypass the gate for writes.
 - MUST enumerate impacted resources and show the irreversible warning for R1 deletes.
 - MUST print the high-authority warning when attaching an admin/full-access policy.
 - MUST print the cross-account warning when creating an agency for an external account.
 - MUST show the SK once only, never persist/log it; passwords are Sensitive and never echoed.
 - MUST delete any temporary jsonInput file containing a password immediately after the login-profile call.
 - MUST NOT modify system policies; only custom policies are manageable.
+- MUST keep TLS certificate verification enabled for IAM OpenAPI calls; disabling it requires the
+  explicit `HW_INSECURE_TLS=1` opt-in (only for a private-CA proxy) and must never be a default.
 - SHOULD tie policies to **groups** and attach users to groups (coarse-grained) rather than attaching
   policies directly to many users.
 
@@ -590,10 +301,14 @@ Common errors and fixes are documented in `references/troubleshooting.md`.
 
 ## Reference Documents
 
+- `references/commands-reference.md` — Full Core Commands templates for the hcloud actions (dual bare/wrapped form) and resource-ID resolution
+- `references/parameters-reference.md` — Parameter Confirmation tables (Query / Analyze / Create / Attach / Login / Delete)
+- `references/provisioning-api-reference.md` — Python SDK provisioning endpoints, parameters, validation, error matrix
 - `references/iam-policies.md` — Least-privilege IAM policies required for each action
 - `references/dataflow-diagram.md` — Mermaid data flow diagram
 - `references/verification-method.md` — Verification method and acceptance checks
-- `references/acceptance-criteria.md` — Acceptance criteria for the 20 huawei_* actions
+- `references/acceptance-criteria.md` — Acceptance criteria for the 22 huawei_* actions
 - `references/troubleshooting.md` — Common errors and fixes
+- `references/cli-installation-guide.md` — CLI installation and upgrade guidance
 - IAM API reference: https://support.huaweicloud.com/api-iam/iam_18_0001.html
 - API Explorer: https://console.huaweicloud.com/apiexplorer/#/openapi/IAM/doc

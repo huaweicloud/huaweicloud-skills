@@ -42,3 +42,26 @@ flowchart LR
     B --> C[Run write command]
     C --> D[show_user / get_policy / list to confirm]
 ```
+
+## Provision path (Python SDK — `huawei_add_iam_user_to_group`, `huawei_provision_iam_user`)
+
+```mermaid
+flowchart TD
+    A[Provision request: user name + group name] --> B[Build plan: which resources to create or reuse]
+    B --> C[Validate input locally: name format, --confirm gate, --dry-run]
+    C -->|--dry-run| C1[Print planned actions, exit 0 — no client, zero API calls]
+    C -->|write without --confirm| C2[Exit 2 — no client, zero API calls]
+    C -->|confirmed| D[Build SDK client: AK/SK or temporary AK/SK + HTTP config]
+    D --> E[ListUsersV5 / ListGroupsV5 — resolve name to ID]
+    E -->|found| F[Reuse existing user / group: reused=true]
+    E -->|not found| G[CreateUserV5 / CreateGroupV5]
+    G -->|409 already exists| G1[Re-query by name, reuse: reused=true]
+    G -->|created| H[AddUserToGroupV5]
+    F --> H
+    G1 --> H
+    H -->|409 already member| H1[Report membership=already_member, exit 0]
+    H -->|added| I[Read back: ListUsersV5 / ListGroupsV5 context]
+    H1 --> I
+    I --> J[Structured JSON summary: user_id / group_id / membership — credentials redacted]
+    J --> K[Quality report via skill-quality-cli run]
+```

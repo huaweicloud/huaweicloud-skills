@@ -32,3 +32,14 @@ bash scripts/install_cli.sh
 The install script downloads the platform package, verifies it, and installs
 `skill-quality-cli` into `~/.local/bin/`. Upgrade afterwards with
 `skill-quality-cli upgrade`.
+
+If the release publishes no checksum metadata (neither `<tarball>.sha256` nor a digest field in the
+version API), the installer refuses to install. After confirming the artifact source, bypass
+verification explicitly — a loud warning is printed:
+
+```bash
+bash scripts/install_cli.sh --force --no-checksum
+```
+
+The script also ensures `~/.local/bin` is on `PATH` (exports it for the session and appends a marked
+block to `~/.bashrc` / `~/.zshrc` when present).
