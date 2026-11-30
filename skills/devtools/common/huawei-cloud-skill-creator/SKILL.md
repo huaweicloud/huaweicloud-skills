@@ -208,6 +208,7 @@ Generate Skill files based on Phase 2 conclusions:
    skills/{skill-name}/  → SKILL.md, references/ (iam-policies.md recommended; cli-installation-guide.md recommended when CLI is used; verification-method.md / dataflow-diagram.md / acceptance-criteria.md recommended), scripts/ensure_cli.sh (quality CLI, required — see rule 14)
    transient test artifacts (Phase 4/5 only, removed in Phase 6): scripts/test-cli-commands.sh, templates/test-vars.json (legacy: templates/test-var.json)
    ```
+   **Never generate a test tree** — no `tests/` or `test/` directory, no `test_*.py` / `*_test.py` source, no nested test folder under `scripts/`; test evidence is JSON only (`templates/test-vars.json` + phase-4/5 summaries, cleaned in Phase 6; `validate-skill.sh` WARNs on any test tree).
 
 5. **SKILL.md content generation rules:**
 
@@ -274,7 +275,7 @@ Generate Skill files based on Phase 2 conclusions:
    - **API cases** — one case per user-provided endpoint; e.g., curl -X GET {endpoint}
    - **Own-script smoke cases** — 每个自带脚本至少 1 条正例：有 --help/-h 的脚本用 --help 冒烟；否则用 bash -n <脚本绝对路径> 语法检查。脚本路径必须解析为绝对路径（如 bash -n $PWD/scripts/ensure_cli.sh），避免相对路径在执行时失效。注意 ensure_cli.sh 为无参数解析的官方薄 shim，不支持 --help；validate-skill.sh 仅支持 -s/-b，同样不支持 --help——两者均用 bash -n。示例：bash -n $PWD/scripts/ensure_cli.sh / bash -n $PWD/scripts/validate-skill.sh
 
-2. **Save test cases as JSON** → templates/test-vars.json:
+2. **Save test cases as JSON** → templates/test-vars.json — the **only** test artifact generated into the package; never also write `tests/`, `test/`, `test_*.py` / `*_test.py` or a nested test folder under `scripts/` (never generated, never committed, removed by Phase 6 if present):
 
    ```json
    {"test_cases": [{"id": "TC-01", "name": "...", "command": "...", "expected": "..."}]}
@@ -333,6 +334,7 @@ Generate Skill files based on Phase 2 conclusions:
    - Skill directory under skills/ (Low) — path format: skills/{category}/{subcategory}/{skill-name}/
    - Skill package naming convention (High) — directory name matches huawei-cloud-{product}-{function}
    - One PR submits only one Skill (Critical) — git diff checks that PR changes only affect a single Skill directory
+   - Delivered package contains no test directory (Critical) — no `tests/` or `test/` directory and no `test_*.py` / `*_test.py` source file under the Skill directory; test evidence exists only as JSON (`templates/test-vars.json` + phase summaries)
    - YAML Frontmatter exists (Critical) — grep for the --- delimiter
    - name field exists (Critical) — frontmatter name field exists and matches directory name
    - description field exists (Critical) — frontmatter description field exists and contains feature summary + trigger words
@@ -374,11 +376,11 @@ Generate Skill files based on Phase 2 conclusions:
 
    All present → continue. Missing → restart from the missing phase; never clean up or report on an incomplete run. (phase-6-summary.json is written by the final report below; on re-entry its presence confirms Phase 6 already ran.)
 
-4. **Cleanup transient test artifacts** (only after the completeness check passes, before the final report is emitted). These files exist solely for Phase 4/5 testing and must not ship in the delivered package; delete by **explicit whitelist only**: `templates/test-vars.json`, `templates/test-var.json` (legacy spelling variant), `scripts/test-cli-commands.sh`.
-   - **Path guard** — verify `{skill-path}` is a real `skills/{category}/{subcategory}/{skill-name}/` directory and quote it; never delete from an unresolved, empty, or unrelated path.
+4. **Cleanup transient test artifacts** (only after the completeness check passes, before the final report is emitted). These files exist solely for Phase 4/5 testing and must not ship in the delivered package; delete by **explicit whitelist only**: `templates/test-vars.json`, `templates/test-var.json` (legacy spelling variant), `scripts/test-cli-commands.sh`, and the exact directories `tests/` / `test/` at the skill root.
+   - **Path guard + exact directory names** — verify `{skill-path}` is a real `skills/{category}/{subcategory}/{skill-name}/` directory and quote it; never delete from an unresolved, empty, or unrelated path. For directories remove exactly `{skill-path}/tests` and `{skill-path}/test` (never a glob or a nested path) and only when the resolved path is inside the verified skill directory.
    - **Whitelist only** — never wildcard (`templates/*`, `scripts/*`) and never touch `SKILL.md`, `references/`, `scripts/ensure_cli.sh`, other bundled scripts, or business templates/artifacts.
    - **Idempotent** — delete only when present; missing = `not_present`, not a failure, so re-runs are safe.
-   - **Record** — write `deleted` / `not_present` per path as `cleaned_test_artifacts` into phase-6-summary.json and the final creation report.
+   - **Record** — write `deleted` / `not_present` per path (files and the `tests/` / `test/` directories) as `cleaned_test_artifacts` into phase-6-summary.json and the final creation report.
 
 5. **Post-cleanup validation** — re-run `bash scripts/validate-skill.sh -s {skill-path}`; FAIL must be 0 (validation does not need the test files). Record the result in phase-6-summary.json / the report; on failure mark the report not passed and state the reason.
 
@@ -494,6 +496,6 @@ bash scripts/test-cli-commands.sh -s {skill-path} -e {cli|sdk|api}   # CLI prior
 - **Credentials Mandatory** — if AK/SK missing after the Pre-check, output the env-var setup template for out-of-band fill; never ask the user to paste AK/SK into chat; if still unconfigured, terminate
 - **BSS SDK** must use GlobalCredentials + with_endpoints, not BasicCredentials with with_region.
 - **BSS 区域**：BSS 服务仅支持 cn-north-1 等区域；涉及 BSS 的示例命令应标注 --cli-region=cn-north-1（SDK 初始化也用 cn-north-1），test-defaults.json 中 region: cn-north-1 即为此口径。
-- **Cleanup** — resources created during lifecycle testing must be released in Phase 6; transient test artifacts (`templates/test-vars.json`, `templates/test-var.json`, `scripts/test-cli-commands.sh`) are removed by an explicit whitelist after the completeness check, while `SKILL.md`, `references/`, `scripts/ensure_cli.sh` and business artifacts are preserved
+- **Cleanup** — resources created during lifecycle testing must be released in Phase 6; transient test artifacts (`templates/test-vars.json`, `templates/test-var.json`, `scripts/test-cli-commands.sh`, and the exact `tests/` / `test/` directories) are removed by an explicit whitelist with a path guard after the completeness check, while `SKILL.md`, `references/`, `scripts/ensure_cli.sh` and business artifacts are preserved
 - **Least privilege** — iam-policies.md provides least-privilege policy JSON; the skillPath in skills-lock.json is skills/devtools/common/huawei-cloud-skill-creator/SKILL.md
 - **IAM authoring (official only)** — IAM action names MUST be verified via GetAuthorizationSchemaV5 / docs / ListPoliciesV5; never inferred; Version 5.0 for IAM 5.0, 1.1 only for legacy v3

@@ -45,6 +45,12 @@ done
 bash scripts/test-cli-commands.sh -s {skill-path} -e {cli|sdk|api}
 ```
 
+**Test evidence is retained as a JSON summary, never as test source.** Test cases and per-case
+results live in `templates/test-vars.json` (`{"test_cases": [...]}`) plus the phase-4/5 summaries.
+Do **not** create `tests/`, `test/`, `test_*.py` or `*_test.py`: they are not part of the delivered
+package, must not be committed, and Phase 6 removes them (`cleaned_test_artifacts`).
+`validate-skill.sh` reports any test tree as WARN.
+
 ### Phase 5 Verification
 
 ```bash
@@ -59,6 +65,9 @@ bash scripts/test-cli-commands.sh -s {skill-path} -e {cli|sdk|api}
 for i in 1 2 3 4 5 6; do
   test -f "phase-${i}-summary.json" && echo "✅ Phase ${i}" || echo "❌ Phase ${i} MISSING"
 done
+
+# Delivered package must not contain a test tree (empty output = compliant)
+find {skill-path} \( -type d \( -name tests -o -name test \) -o -type f \( -name 'test_*.py' -o -name '*_test.py' \) \)
 ```
 
 ## CLI→SDK→API Fallback
