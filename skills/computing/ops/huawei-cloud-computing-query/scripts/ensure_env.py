@@ -16,6 +16,7 @@
 import os
 import sys
 import json
+import re
 import time
 import hashlib
 import subprocess
@@ -475,14 +476,15 @@ def check_scripts_compile():
 
 def check_sdk_light():
     """探测 SDK 是否已安装；缺失只提示跳过，不安装、不算失败。"""
+    modules = [module for module, _ in declared_sdk_modules()]
     missing = []
-    for mod in SDK_MODULES:
+    for mod in modules:
         try:
             __import__(mod)
         except ImportError:
             missing.append(mod)
     if not missing:
-        ok(f"{len(SDK_MODULES)} 个 SDK 模块可导入")
+        ok(f"{len(modules)} 个 SDK 模块可导入")
         return True
     shown = ", ".join(missing[:3]) + (" ..." if len(missing) > 3 else "")
     print(f"  SKIP: SDK 未安装（{shown}）；--full 会安装依赖", flush=True)
@@ -560,13 +562,114 @@ def run_light_checks():
 UPGRADE = False  # 全局标记，由命令行参数设置
 
 
+# ── 依赖清单：requirements.txt 是唯一来源 ────────────────────────────
+# 「已装则跳过 pip」（下面的快路径）、步骤 4 的导入校验、轻量模式的 SDK 探测
+# 三处都按同一份清单判定：新增服务 SDK 时只改 requirements.txt 就够，不会出现
+# 「快路径仍只探旧三件套 → 跳过安装 → 步骤 4 报某个 SDK 不可导入」的升级缺口。
+
+_DECLARED_SPECS = None
+
+
+def _parse_requirement_specs(req_file):
+    """解析 requirements.txt → [(模块名, [(运算符, 版本), ...]), ...]。"""
+    specs = []
+    try:
+        with open(req_file, "r", encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+    except OSError:
+        return specs
+    for raw in lines:
+        line = raw.split("#", 1)[0].split(";", 1)[0].strip()
+        match = re.match(r"^([A-Za-z0-9][A-Za-z0-9._-]*)", line)
+        if not match:
+            continue
+        module = match.group(1).lower().replace("-", "_")
+        constraints = re.findall(
+            r"(<=|>=|==|~=|!=|<|>)\s*([0-9][0-9A-Za-z.\-+]*)",
+            line[match.end():],
+        )
+        specs.append((module, constraints))
+    return specs
+
+
+def declared_sdk_modules():
+    """requirements.txt 声明的依赖：[(模块名, 版本约束), ...]。
+
+    文件缺失或为空时回退到内置清单 SDK_MODULES。
+    """
+    global _DECLARED_SPECS
+    if _DECLARED_SPECS is None:
+        _DECLARED_SPECS = _parse_requirement_specs(
+            os.path.join(get_project_root(), "requirements.txt")
+        ) or [(module, []) for module in SDK_MODULES]
+    return list(_DECLARED_SPECS)
+
+
+def _installed_version(module):
+    """返回已安装版本；取不到（可编辑安装/元数据缺失）时返回空串。"""
+    try:
+        from importlib import metadata
+        return metadata.version(module)
+    except Exception:
+        return ""
+
+
+def _version_tuple(text):
+    parts = []
+    for piece in re.split(r"[.\-+]", str(text).strip().lower()):
+        if piece.isdigit():
+            parts.append(int(piece))
+        else:
+            break
+    return tuple(parts)
+
+
+def _compare_versions(left, right):
+    left, right = _version_tuple(left), _version_tuple(right)
+    width = max(len(left), len(right))
+    left += (0,) * (width - len(left))
+    right += (0,) * (width - len(right))
+    return (left > right) - (left < right)
+
+
+def _constraints_satisfied(installed, constraints):
+    """已安装版本是否满足 requirements 的约束；无法判定的运算符按满足处理。"""
+    for operator, wanted in constraints:
+        order = _compare_versions(installed, wanted)
+        if operator == ">=":
+            satisfied = order >= 0
+        elif operator == ">":
+            satisfied = order > 0
+        elif operator == "<=":
+            satisfied = order <= 0
+        elif operator == "<":
+            satisfied = order < 0
+        elif operator == "==":
+            satisfied = order == 0
+        elif operator == "!=":
+            satisfied = order != 0
+        else:
+            satisfied = True
+        if not satisfied:
+            return False
+    return True
+
+
 def _check_deps_already_installed():
-    """快速检查核心依赖是否已安装，避免不必要的 pip 调用"""
-    core_modules = ["huaweicloudsdkcore", "huaweicloudsdkecs", "huaweicloudsdkiam"]
-    for mod in core_modules:
+    """requirements.txt 的依赖是否都已安装且版本满足（步骤 3 的 pip 快路径）。
+
+    探测口径直接取自 requirements.txt，不再写死旧的三件套：主机上只有旧依赖、
+    而 requirements.txt 新增了服务 SDK（例如 huaweicloudsdkdeh）时，这里必须判为
+    不满足——否则打印「核心依赖已安装」跳过 pip，随后步骤 4 报「xxx 不可导入」，
+    按 SKILL.md 的工作流会直接阻断该服务的查询。
+    """
+    for module, constraints in declared_sdk_modules():
         try:
-            __import__(mod)
+            __import__(module)
         except ImportError:
+            return False
+        installed = _installed_version(module)
+        if installed and not _constraints_satisfied(installed, constraints):
             return False
     return True
 
@@ -703,6 +806,8 @@ def install_dependencies():
 
 # ── 步骤 4：校验 SDK 可导入 ─────────────────────────────────────────
 
+# requirements.txt 不可读时的回退清单；正常情况以 requirements.txt 为准
+# （见 declared_sdk_modules()），这里只作为兜底基线。
 SDK_MODULES = [
     "huaweicloudsdkcore",
     "huaweicloudsdkecs",
@@ -711,16 +816,18 @@ SDK_MODULES = [
     "huaweicloudsdkas",
     "huaweicloudsdkbms",
     "huaweicloudsdkcce",
+    "huaweicloudsdkdeh",
 ]
 
 
 def check_sdk():
     """校验华为云 SDK 是否可正常导入"""
     print("\n[4/5] 校验华为云 SDK", flush=True)
-    print(f"  正在校验 {len(SDK_MODULES)} 个 SDK 模块（本地导入，无需网络）...", flush=True)
+    modules = [module for module, _ in declared_sdk_modules()]
+    print(f"  正在校验 {len(modules)} 个 SDK 模块（本地导入，无需网络）...", flush=True)
 
     all_ok = True
-    for mod in SDK_MODULES:
+    for mod in modules:
         try:
             __import__(mod)
             print(f"  {mod} 可导入", flush=True)

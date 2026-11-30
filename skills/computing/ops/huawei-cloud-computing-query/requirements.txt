@@ -5,3 +5,4 @@ huaweicloudsdkims>=3.1.0
 huaweicloudsdkbms>=3.1.0
 huaweicloudsdkas>=3.1.0
 huaweicloudsdkcce>=3.1.0
+huaweicloudsdkdeh>=3.1.0

@@ -9,7 +9,7 @@ operations**, so every live check below is read-only.
 Compile every entry script:
 
 ```bash
-.venv/bin/python3 -m py_compile scripts/_common.py scripts/config.py scripts/ensure_env.py scripts/huawei_ecs.py scripts/huawei_bms.py scripts/huawei_ims.py scripts/huawei_as.py scripts/huawei_cce.py
+.venv/bin/python3 -m py_compile scripts/_common.py scripts/config.py scripts/ensure_env.py scripts/huawei_ecs.py scripts/huawei_bms.py scripts/huawei_ims.py scripts/huawei_as.py scripts/huawei_cce.py scripts/huawei_deh.py
 ```
 
 Every subcommand must accept `-h` and exit 0 before any credential check:
@@ -20,6 +20,7 @@ Every subcommand must accept `-h` and exit 0 before any credential check:
 .venv/bin/python3 scripts/huawei_ims.py list_images -h
 .venv/bin/python3 scripts/huawei_as.py list_scaling_groups -h
 .venv/bin/python3 scripts/huawei_cce.py list_clusters -h
+.venv/bin/python3 scripts/huawei_deh.py list_dedicated_hosts -h
 ```
 
 List every subcommand of one service:
@@ -83,6 +84,11 @@ powershell -ExecutionPolicy Bypass -File scripts/check_env.ps1 --full
 Expected: missing credentials fail fast with exit code 2 and a readable hint; unreachable package
 mirrors or network fail with exit code 3. Force a re-check with `--force` / `HW_ENV_CHECK_FORCE=1`.
 
+The strict check compares every package listed in `requirements.txt` against what the interpreter can
+import and against the version the file requires. On a host that already had the older SDK packages,
+a newly declared service SDK (for example `huaweicloudsdkdeh`) still triggers the `pip install` step
+instead of being skipped as "already installed".
+
 Required credentials are resolved in this order: `HW_ACCESS_KEY` / `HW_SECRET_KEY`, then
 `HUAWEI_ACCESS_KEY` / `HUAWEI_SECRET_KEY`, then `AKSK` (a single slash-joined `AK/SK` value).
 Optional: `HW_REGION_NAME` (default `cn-north-4`), `HW_PROJECT_ID`, `HW_SECURITY_TOKEN`; the
@@ -128,6 +134,10 @@ Start from a narrow query to avoid large result sets:
 .venv/bin/python3 scripts/huawei_cce.py list_clusters --region cn-north-4 --limit 20
 ```
 
+```bash
+.venv/bin/python3 scripts/huawei_deh.py list_dedicated_hosts --region cn-north-4 --limit 5
+```
+
 Expected: a compact table plus `共 N 条，当前返回 M 条`. Cross-check one known resource against the
 console (id / name / status must match). `--project_id` may be omitted; it is resolved once through IAM
 and reused for the rest of the process.
@@ -145,10 +155,17 @@ Verify full pagination on a cluster with more than one page of nodes:
 .venv/bin/python3 scripts/huawei_cce.py list_nodes --region cn-north-4 --cluster_id "<cluster_id>" --all
 ```
 
+DeH lists have no `next_marker`; `--all` pages by the `dedicated_host_id` of the last row already
+returned and stops at `total`. Expected: `共 <total> 条，当前返回 <total> 条`:
+
+```bash
+.venv/bin/python3 scripts/huawei_deh.py list_dedicated_hosts --region cn-north-4 --all
+```
+
 ## 7. Result interpretation
 
-- Every count in the output must come from an API response (`count` / `total_count` / `total_number`),
-  never be estimated.
+- Every count in the output must come from an API response (`count` / `total_count` / `total_number` /
+  `total`), never be estimated.
 - If a query returns nothing, report "no matching resources" together with the region and filters used
   instead of guessing.
 - Do not treat a successful script exit as proof of correct data: cross-check at least one known

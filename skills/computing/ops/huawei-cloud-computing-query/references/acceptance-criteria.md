@@ -1,6 +1,6 @@
 # Acceptance Criteria: huawei-cloud-computing-query
 
-**Scenario**: Huawei Cloud computing resource read-only query (ECS / BMS / IMS / AS / CCE)
+**Scenario**: Huawei Cloud computing resource read-only query (ECS / BMS / IMS / AS / CCE / DeH)
 **Purpose**: Skill test acceptance criteria
 
 ## 1. Scope Criteria
@@ -12,7 +12,7 @@
 
 ❌ Must not happen:
 - Calling write APIs or substituting KooCLI / `hcloud` / `curl` for a skill subcommand
-- Fabricating subcommand names that are absent from the per-service guides (`references/ecs/guide.md`, `references/bms/guide.md`, `references/ims/guide.md`, `references/as/guide.md`, `references/cce/guide.md`)
+- Fabricating subcommand names that are absent from the per-service guides (`references/ecs/guide.md`, `references/bms/guide.md`, `references/ims/guide.md`, `references/as/guide.md`, `references/cce/guide.md`, `references/deh/guide.md`)
 
 ## 2. Execution Criteria
 
@@ -92,7 +92,7 @@ bash scripts/check_env.sh --full
 ## 6. References
 
 - `SKILL.md` — capability scope, related skills, usage principles
-- `references/ecs/guide.md`, `references/bms/guide.md`, `references/ims/guide.md`, `references/as/guide.md`, `references/cce/guide.md`
+- `references/ecs/guide.md`, `references/bms/guide.md`, `references/ims/guide.md`, `references/as/guide.md`, `references/cce/guide.md`, `references/deh/guide.md`
 - `references/iam-policies.md` — required IAM read-only permissions
 - `references/verification-method.md` — verification method
 - `references/cli-installation-guide.md` — out-of-scope operations and KooCLI boundary

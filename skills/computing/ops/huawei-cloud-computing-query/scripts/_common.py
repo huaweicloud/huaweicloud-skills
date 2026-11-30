@@ -70,6 +70,16 @@ _SERVICE_SPECS = {
         "region": "CceRegion",
         "title": "CCE",
     },
+    "deh": {
+        "package": "huaweicloudsdkdeh.v1",
+        "client": "DeHClient",
+        "region": "DeHRegion",
+        "title": "DeH",
+        # DeH 列表没有 next_marker，只能按上一页最后一条的 ID 翻页；
+        # 每页 100 条是服务端稳定支持的分页大小（total 用于判断是否取完）。
+        "page_size": 100,
+        "marker_field": "dedicated_host_id",
+    },
 }
 
 COMMON_ARGS = {"project_id", "region", "limit", "marker", "all", "fields", "json"}
@@ -345,7 +355,7 @@ def _call(service, op, args):
     method = getattr(client, op["method"])
     if op.get("list") and getattr(args, "all", False) and hasattr(request, "limit"):
         try:
-            request.limit = API_LIMIT
+            request.limit = _page_size(service)
         except Exception:
             pass
     response = method(request)
@@ -429,12 +439,23 @@ def _current_command(request):
     return getattr(request, "_hcs_command", "")
 
 
+def _page_size(service):
+    """Requested page size for ``--all``; DeH caps at 100 per page."""
+    return int(_SERVICE_SPECS.get(service, {}).get("page_size") or API_LIMIT)
+
+
+def _item_field(item, name):
+    if isinstance(item, dict):
+        return item.get(name)
+    return getattr(item, name, None)
+
+
 def _collect_all_pages(service, method, request, first_response, resp_fields=None):
     items, total, _ = _response_items(first_response, resp_fields)
     items = items or []
     collected = list(items)
     pages = 1
-    page_size = API_LIMIT
+    page_size = _page_size(service)
     if hasattr(request, "limit"):
         try:
             request.limit = page_size
@@ -449,6 +470,34 @@ def _collect_all_pages(service, method, request, first_response, resp_fields=Non
             items, _, _ = _response_items(response, resp_fields)
             items = items or []
             collected.extend(items)
+    elif service == "deh":
+        # DeH list replies carry only ``dedicated_hosts`` + ``total`` (no
+        # next_marker), so the next page is addressed by the ID of the last
+        # row already returned.  Stop when the total is reached, when a page
+        # comes back short (only meaningful if the API omitted ``total``),
+        # or when the ID stops advancing.
+        marker_field = _SERVICE_SPECS["deh"]["marker_field"]
+        api_total = _item_field(first_response, "total")
+        expected = api_total if isinstance(api_total, int) else total
+        previous = None
+        while items and pages < 100:
+            if expected is not None:
+                if len(collected) >= expected:
+                    break
+            elif len(items) < page_size:
+                break
+            marker = _item_field(items[-1], marker_field)
+            if not marker or marker == previous:
+                break
+            previous = marker
+            pages += 1
+            request.marker = marker
+            response = method(request)
+            items, _, _ = _response_items(response, resp_fields)
+            items = items or []
+            collected.extend(items)
+        if expected is not None:
+            total = expected
     elif service == "as" and "resource_instances" not in _current_command(request):
         start = len(collected)
         while items and len(items) >= page_size and pages < 100:
@@ -610,6 +659,23 @@ def _render_value(value):
     return text.replace("\t", " ").replace("\n", " ")
 
 
+def _default_field_pairs(op):
+    """Expand an operation's ``default_fields`` into ``(header, path)`` pairs.
+
+    Entries are either a plain string (header == row key) or a two-item
+    sequence ``[header, row_key]`` so a service can show a stable column name
+    even when the API field differs (DeH: ``id`` → ``dedicated_host_id``,
+    ``status`` → ``state``).
+    """
+    pairs = []
+    for spec in op.get("default_fields") or []:
+        if isinstance(spec, (list, tuple)) and len(spec) == 2:
+            pairs.append((str(spec[0]), str(spec[1])))
+        elif isinstance(spec, str) and spec:
+            pairs.append((spec, spec))
+    return pairs
+
+
 def _render_list(service, op, args, response):
     items, total, known_shape = _response_items(response, op.get("resp"))
     if not known_shape:
@@ -617,16 +683,21 @@ def _render_list(service, op, args, response):
     items = items or []
 
     if total is None and not isinstance(response, dict):
-        for attr in ("count", "total_count", "total_number"):
+        for attr in ("count", "total_count", "total_number", "total"):
             value = getattr(response, attr, None)
             if isinstance(value, int):
                 total = value
                 break
 
     rows = [_flatten(_to_dict(item)) for item in items]
-    fields = args.fields.split(",") if getattr(args, "fields", None) else None
-    if not fields:
-        fields = _heuristic_fields(rows[0]) if rows else ["id", "name", "status"]
+    chosen = args.fields.split(",") if getattr(args, "fields", None) else None
+    if chosen:
+        pairs = [(field, field) for field in chosen]
+    else:
+        pairs = _default_field_pairs(op)
+        if not pairs:
+            auto = _heuristic_fields(rows[0]) if rows else ["id", "name", "status"]
+            pairs = [(field, field) for field in auto]
     if not getattr(args, "all", False):
         rows = rows[:max(args.limit, 0)]
 
@@ -634,12 +705,17 @@ def _render_list(service, op, args, response):
         print(json.dumps({"total": total if total is not None else len(items), "items": rows},
                          ensure_ascii=False, indent=2))
     else:
-        print("\t".join(fields))
+        print("\t".join(header for header, _ in pairs))
         for row in rows:
-            print("\t".join(_render_value(_lookup(row, field)) for field in fields))
+            print("\t".join(_render_value(_lookup(row, path)) for _, path in pairs))
         total_text = total if total is not None else len(items)
         print(f"\n共 {total_text} 条，当前返回 {len(rows)} 条")
-        if not getattr(args, "all", False) and (total is None or total > len(rows)):
+        if total_text == 0:
+            title = _SERVICE_SPECS.get(service, {}).get("title", service.upper())
+            region = _region(args)
+            print(f"区域 {region} 下没有匹配的 {title} 资源：确认区域是否正确、资源是否部署在该区域，"
+                  f"或放宽过滤条件（--name/--status/--tag 等，以 -h 为准）后重试")
+        elif not getattr(args, "all", False) and (total is None or total > len(rows)):
             print("使用 --all 拉取全部，或使用过滤参数缩小范围")
 
 

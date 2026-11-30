@@ -1,8 +1,8 @@
 ---
 name: huawei-cloud-computing-query
 description: |
-  Queries Huawei Cloud computing resources (ECS/BMS/IMS/AS/CCE), Covers ECS instances, flavors, keypairs, quotas, server groups, block devices, NICs, VNC console, BMS bare metal servers/flavors/quotas, IMS images/OS versions/members/quotas, AS scaling groups/configs/policies/activity logs/lifecycle hooks/warm pools/quotas, and CCE clusters/nodes/node pool details/node pool tags/cluster tags/quotas (read-only). No write operations. Cross-category: for cloud disks (EVS) use the storage query skill; for ECS create/start/stop/reboot/delete/resize use the ECS management skill; for CCE workloads/namespaces/events use the CCE kubectl-based skills. Use this skill when the user needs to query ECS instance details, list flavors, check BMS availability, browse images, view auto-scaling group/policy status, or inventory CCE clusters and nodes. Triggers include: "弹性云服务器", "ECS", "裸金属", "BMS", "镜像", "IMS", "弹性伸缩", "AS", "伸缩组", "伸缩策略", "规格查询", "CCE", "云容器引擎", "集群", "节点", "节点池", "flavor", "instance", "image", "scaling", "cluster", "node".
-triggers: [弹性云服务器, ECS, 裸金属, BMS, 镜像, IMS, 弹性伸缩, AS, 伸缩组, 伸缩策略, 规格查询, CCE, 云容器引擎, 集群, 节点池, flavor, instance, image, scaling]
+  Queries Huawei Cloud computing resources (ECS/BMS/IMS/AS/CCE/DeH), Covers ECS instances, flavors, keypairs, quotas, server groups, block devices, NICs, VNC console, BMS bare metal servers/flavors/quotas, IMS images/OS versions/members/quotas, AS scaling groups/configs/policies/activity logs/lifecycle hooks/warm pools/quotas, CCE clusters/nodes/node pool details/node pool tags/cluster tags/quotas, and DeH dedicated hosts/host details (read-only). No write operations. Cross-category: for cloud disks (EVS) use the storage query skill; for ECS create/start/stop/reboot/delete/resize use the ECS management skill; for CCE workloads/namespaces/events use the CCE kubectl-based skills. Use this skill when the user needs to query ECS instance details, list flavors, check BMS availability, browse images, view auto-scaling group/policy status, inventory CCE clusters and nodes, or check dedicated host capacity. Triggers include: "弹性云服务器", "ECS", "裸金属", "BMS", "镜像", "IMS", "弹性伸缩", "AS", "伸缩组", "伸缩策略", "规格查询", "CCE", "云容器引擎", "集群", "节点", "节点池", "专属主机", "DeH", "flavor", "instance", "image", "scaling", "cluster", "node", "dedicated host".
+triggers: [弹性云服务器, ECS, 裸金属, BMS, 镜像, IMS, 弹性伸缩, AS, 伸缩组, 伸缩策略, 规格查询, CCE, 云容器引擎, 集群, 节点池, 专属主机, DeH, dedicated host, flavor, instance, image, scaling]
 ---
 # Huawei Cloud Resource Query
 
@@ -21,9 +21,10 @@ triggers: [弹性云服务器, ECS, 裸金属, BMS, 镜像, IMS, 弹性伸缩, A
 ## Overview
 
 Read-only query skill for Huawei Cloud computing resources, available specifications and existing
-resource inventory. In scope: resource lists and details, selection data (flavors, images, AZs,
-quotas), resource IDs and dependencies. Out of scope: creating, modifying, deleting, resizing,
-reinstalling or restarting any resource; guessing data that was not queried.
+resource inventory. Scope covers ECS, BMS, IMS, AS, CCE and DeH (dedicated hosts). In scope: resource
+lists and details, selection data (flavors, images, AZs, quotas), resource IDs and dependencies.
+Out of scope: creating, modifying, deleting, resizing, reinstalling or restarting any resource;
+guessing data that was not queried.
 
 ## Services and entries
 
@@ -34,6 +35,7 @@ reinstalling or restarting any resource; guessing data that was not queried.
 | IMS | Image Management Service | `scripts/huawei_ims.py` | `references/ims/guide.md` |
 | AS | Auto Scaling | `scripts/huawei_as.py` | `references/as/guide.md` |
 | CCE | Cloud Container Engine | `scripts/huawei_cce.py` | `references/cce/guide.md` |
+| DeH | Dedicated Host | `scripts/huawei_deh.py` | `references/deh/guide.md` |
 
 Each entry exposes one subcommand per operation. The subcommand name equals the old script file name
 without the `.py` suffix; for example `scripts/huawei_ecs.py list_servers_details`.
@@ -167,7 +169,7 @@ Environment variables (values are secrets; never echo them):
 
 | User intent | Entry point |
 |-------------|-------------|
-| Query ECS / BMS / IMS / AS / CCE (read-only) | **this skill** |
+| Query ECS / BMS / IMS / AS / CCE / DeH (read-only) | **this skill** |
 | ECS lifecycle change (create/start/stop/reboot/delete/resize) | ECS management skill (write path) |
 | ECS reinstall OS | ECS console, or KooCLI outside this skill |
 | Cloud disks, snapshots, EVS quotas; OBS buckets / objects | Storage query skill |
@@ -175,7 +177,7 @@ Environment variables (values are secrets; never echo them):
 | CCE metrics; CCE add-ons and node pool resize (write) | CCE metrics and cluster management skills |
 | RDS instances / databases | RDS query skill |
 | SWR instances / repositories; VOD resources | SWR / VOD query skills |
-| DeH / dedicated host | Not covered yet; use the console |
+| DeH dedicated host lifecycle (buy / update / release) | Huawei Cloud console (write path; not this skill) |
 
 When a request crosses the read-only boundary, name the owning skill and stop; do not attempt a write
 with this skill. See `references/cli-installation-guide.md` for the KooCLI boundary.
@@ -195,6 +197,7 @@ with this skill. See `references/cli-installation-guide.md` for the KooCLI bound
 - `references/ims/guide.md` — IMS subcommands, parameters and examples
 - `references/as/guide.md` — AS subcommands, parameters and examples
 - `references/cce/guide.md` — CCE subcommands, parameters and examples
+- `references/deh/guide.md` — DeH subcommands, parameters and examples
 - `references/iam-policies.md` — required IAM read-only permissions
 - `references/verification-method.md` — static, credential and live verification checklist
 - `references/acceptance-criteria.md` — skill test acceptance checklist

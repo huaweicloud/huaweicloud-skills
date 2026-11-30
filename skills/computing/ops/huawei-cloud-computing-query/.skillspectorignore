@@ -1,0 +1,3 @@
+{
+  "OH1:scripts/ensure_env.py:377": "false positive: the matched text is the capture_output= keyword argument and the local variable name result, not untrusted output fed into a command. run_cmd() passes cmd as a list with no shell=True, and every caller (L282/L463/L679/L685/L709/L785) supplies fixed sys.executable -m venv|pip|ensurepip|py_compile arguments; nothing from subprocess output is re-used to build a command"
+}
