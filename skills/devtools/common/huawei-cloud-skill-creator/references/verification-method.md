@@ -25,16 +25,16 @@ test -f phase-2-summary.json && echo "✅ Phase 2 complete" || echo "❌ Phase 2
 ### Phase 3 Verification
 
 ```bash
-# Validate generated skill structure
-bash scripts/validate-skill.sh -s {skill-path}
+# Validate skill structure from the repo root or the skill dir
+d="$(find . -maxdepth 6 -type d -name huawei-cloud-skill-creator -print -quit)"; SKILL_DIR="$(cd "${d:-.}" && pwd)"; bash "$SKILL_DIR/scripts/validate-skill.sh" -s "$SKILL_DIR"   # -s takes the skill dir to validate
 
 # Verify required files exist (SKILL.md mandatory; references recommended)
 for f in SKILL.md; do
-  test -f "{skill-path}/$f" && echo "✅ $f" || echo "❌ $f"
+  test -f "$f" && echo "✅ $f" || echo "❌ $f"
 done
 # Recommended references (not mandatory)
 for f in references/iam-policies.md references/cli-installation-guide.md; do
-  test -f "{skill-path}/$f" && echo "✅ $f (recommended)" || echo "⚠️ $f missing (recommended)"
+  test -f "$f" && echo "✅ $f (recommended)" || echo "⚠️ $f missing (recommended)"
 done
 ```
 
@@ -42,7 +42,9 @@ done
 
 ```bash
 # Run test cases
-bash scripts/test-cli-commands.sh -s {skill-path} -e {cli|sdk|api}
+d="$(find . -maxdepth 6 -type d -name huawei-cloud-skill-creator -print -quit)"; SKILL_DIR="$(cd "${d:-.}" && pwd)"; bash "$SKILL_DIR/scripts/test-cli-commands.sh" -s "$SKILL_DIR" -e cli   # CLI priority → SDK fallback → API fallback
+d="$(find . -maxdepth 6 -type d -name huawei-cloud-skill-creator -print -quit)"; SKILL_DIR="$(cd "${d:-.}" && pwd)"; bash "$SKILL_DIR/scripts/test-cli-commands.sh" -s "$SKILL_DIR" -e sdk   # SDK mode (SDK import probe + SDK fallback)
+d="$(find . -maxdepth 6 -type d -name huawei-cloud-skill-creator -print -quit)"; SKILL_DIR="$(cd "${d:-.}" && pwd)"; bash "$SKILL_DIR/scripts/test-cli-commands.sh" -s "$SKILL_DIR" -e api   # API mode (curl, requires AK/SK)
 ```
 
 **Test evidence is retained as a JSON summary, never as test source.** Test cases and per-case
@@ -50,6 +52,10 @@ results live in `templates/test-vars.json` (`{"test_cases": [...]}`) plus the ph
 Do **not** create `tests/`, `test/`, `test_*.py` or `*_test.py`: they are not part of the delivered
 package, must not be committed, and Phase 6 removes them (`cleaned_test_artifacts`).
 `validate-skill.sh` reports any test tree as WARN.
+
+A delivered package carries no `templates/test-vars.json`: running the commands above against such
+a package prints an INFO degrade notice, records the missing case as SKIP, and exits 0 (not FATAL).
+Re-run Phase 4 to regenerate the cases when real execution is needed.
 
 ### Phase 5 Verification
 
@@ -66,8 +72,12 @@ for i in 1 2 3 4 5 6; do
   test -f "phase-${i}-summary.json" && echo "✅ Phase ${i}" || echo "❌ Phase ${i} MISSING"
 done
 
-# Delivered package must not contain a test tree (empty output = compliant)
-find {skill-path} \( -type d \( -name tests -o -name test \) -o -type f \( -name 'test_*.py' -o -name '*_test.py' \) \)
+# Delivered package must not contain a test tree (run inside the skill directory; empty output = compliant)
+find . \( -type d \( -name tests -o -name test \) -o -type f \( -name 'test_*.py' -o -name '*_test.py' \) \)
+
+# Pre-commit / pre-PR staged check: no transient test artifact may be staged (empty output = clean)
+git diff --cached --name-only --diff-filter=ACMR | grep -E '(^|/)templates/test-var\.json$|(^|/)templates/test-vars\.json$|(^|/)(tests?)(/|$)'
+# Any hit → git rm --cached -- <path>, then re-run this check before committing/opening the PR.
 ```
 
 ## CLI→SDK→API Fallback

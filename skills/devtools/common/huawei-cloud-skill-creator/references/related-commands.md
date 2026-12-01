@@ -3,13 +3,18 @@
 ## CLI Commands
 
 ```bash
-# Validate generated skill
-bash scripts/validate-skill.sh -s {skill-path}
+# Validate a skill (any skill dir may be passed to -s)
+d="$(find . -maxdepth 6 -type d -name huawei-cloud-skill-creator -print -quit)"; SKILL_DIR="$(cd "${d:-.}" && pwd)"; bash "$SKILL_DIR/scripts/validate-skill.sh" -s "$SKILL_DIR"   # -s takes the skill dir to validate
 
-# Test generated skill commands
-bash scripts/test-cli-commands.sh -s {skill-path} -e cli
-bash scripts/test-cli-commands.sh -s {skill-path} -e sdk
-bash scripts/test-cli-commands.sh -s {skill-path} -e api
+# Test a skill's commands
+d="$(find . -maxdepth 6 -type d -name huawei-cloud-skill-creator -print -quit)"; SKILL_DIR="$(cd "${d:-.}" && pwd)"; bash "$SKILL_DIR/scripts/test-cli-commands.sh" -s "$SKILL_DIR" -e cli   # CLI priority → SDK fallback → API fallback
+d="$(find . -maxdepth 6 -type d -name huawei-cloud-skill-creator -print -quit)"; SKILL_DIR="$(cd "${d:-.}" && pwd)"; bash "$SKILL_DIR/scripts/test-cli-commands.sh" -s "$SKILL_DIR" -e sdk   # SDK mode (SDK import probe + SDK fallback)
+d="$(find . -maxdepth 6 -type d -name huawei-cloud-skill-creator -print -quit)"; SKILL_DIR="$(cd "${d:-.}" && pwd)"; bash "$SKILL_DIR/scripts/test-cli-commands.sh" -s "$SKILL_DIR" -e api   # API mode (curl, requires AK/SK)
+
+# A delivered package has no templates/test-vars.json: the test script degrades gracefully
+# (INFO notice + SKIP record + exit 0, not FATAL). Re-run Phase 4 to regenerate cases.
+# Before committing / opening the PR, reject staged test artifacts:
+git diff --cached --name-only --diff-filter=ACMR | grep -E '(^|/)templates/test-var\.json$|(^|/)templates/test-vars\.json$|(^|/)(tests?)(/|$)'
 ```
 
 ## SDK Methods

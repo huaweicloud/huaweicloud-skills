@@ -88,13 +88,25 @@ exec "'"$CLI"'" "$@"
   IFS=:
   for _dir in ${PATH:-}; do
     [ -n "$_dir" ] || continue
+    # Only absolute, non-system PATH entries are eligible; relative paths and
+    # system directories are skipped so the shim never shadows distro binaries.
+    case "$_dir" in
+      /*) ;;
+      *) continue ;;
+    esac
+    case "$_dir" in
+      /bin|/sbin|/usr/bin|/usr/sbin|/lib|/lib/*|/lib64|/lib64/*|/usr/lib|/usr/lib/*) continue ;;
+    esac
     [ -d "$_dir" ] && [ -w "$_dir" ] || continue
     _target="${_dir}/skill-quality-cli"
     if [ -e "$_target" ] || [ -L "$_target" ]; then
       break
     fi
     printf '%s' "$_shim_body" > "$_target" 2>/dev/null || continue
-    chmod 0755 "$_target" 2>/dev/null || { rm -f "$_target" 2>/dev/null; continue; }
+    if ! chmod u=rwx,go=rx "$_target" 2>/dev/null; then
+      rm -f "$_target" || true
+      continue
+    fi
     break
   done
   IFS="$_old_ifs"
