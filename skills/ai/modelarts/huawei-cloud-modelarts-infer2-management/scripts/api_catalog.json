@@ -1,0 +1,1730 @@
+{
+  "batch_bind_infer_api_keys": {
+    "method": "POST",
+    "path": "/v2/{project_id}/services/{service_id}/api-keys/batch-bind",
+    "path_params": [
+      "service_id"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": "BatchBindApiKeyRequest",
+    "body_fields": [
+      {
+        "json": "key_ids",
+        "attr": "key_ids",
+        "type": "list[BatchBindApiKeyRequestKeyIds]",
+        "nested_model": false
+      }
+    ]
+  },
+  "batch_delete_infer_intranet_connections": {
+    "method": "POST",
+    "path": "/v2/{project_id}/intranet-connection/delete",
+    "path_params": [],
+    "query_params": [],
+    "header_params": [],
+    "body_type": "IntranetConnectionDeleteRequest",
+    "body_fields": [
+      {
+        "json": "intranet_connection_ids",
+        "attr": "intranet_connection_ids",
+        "type": "list[str]",
+        "nested_model": false
+      }
+    ]
+  },
+  "batch_delete_infer_services": {
+    "method": "POST",
+    "path": "/v2/{project_id}/services/delete",
+    "path_params": [],
+    "query_params": [],
+    "header_params": [],
+    "body_type": "DeleteServicesRequest",
+    "body_fields": [
+      {
+        "json": "service_ids",
+        "attr": "service_ids",
+        "type": "list[str]",
+        "nested_model": false
+      }
+    ]
+  },
+  "batch_unbind_infer_api_keys": {
+    "method": "POST",
+    "path": "/v2/{project_id}/services/{service_id}/api-keys/batch-unbind",
+    "path_params": [
+      "service_id"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": "BatchUnBindApiKeyRequest",
+    "body_fields": [
+      {
+        "json": "key_ids",
+        "attr": "key_ids",
+        "type": "list[BatchUnBindApiKeyRequestKeyIds]",
+        "nested_model": false
+      }
+    ]
+  },
+  "bind_infer_api_key": {
+    "method": "POST",
+    "path": "/v2/{project_id}/services/{service_id}/api-keys/{key_id}/bind",
+    "path_params": [
+      "service_id",
+      "key_id"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": null
+  },
+  "cancel_infer_deployment": {
+    "method": "POST",
+    "path": "/v2/{project_id}/services/{service_id}/deployments/{deployment_id}/interrupt",
+    "path_params": [
+      "service_id",
+      "deployment_id"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": null
+  },
+  "count_infer_services_by_tags": {
+    "method": "POST",
+    "path": "/v2/{project_id}/modelarts-service-v2/resource-instances/count",
+    "path_params": [],
+    "query_params": [
+      "workspace_id"
+    ],
+    "header_params": [],
+    "body_type": "QueryTmsResourceCountRequest",
+    "body_fields": [
+      {
+        "json": "matches",
+        "attr": "matches",
+        "type": "list[TmsMatch]",
+        "nested_model": false
+      },
+      {
+        "json": "tags",
+        "attr": "tags",
+        "type": "list[CombineInferTmsTags]",
+        "nested_model": false
+      },
+      {
+        "json": "without_any_tag",
+        "attr": "without_any_tag",
+        "type": "bool",
+        "nested_model": false
+      }
+    ]
+  },
+  "create_infer_api_key": {
+    "method": "POST",
+    "path": "/v2/{project_id}/services/api-keys",
+    "path_params": [],
+    "query_params": [],
+    "header_params": [],
+    "body_type": "CreateApiKeyReq",
+    "body_fields": [
+      {
+        "json": "name",
+        "attr": "name",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "description",
+        "attr": "description",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "scope",
+        "attr": "scope",
+        "type": "str",
+        "nested_model": false
+      }
+    ]
+  },
+  "create_infer_deployment": {
+    "method": "POST",
+    "path": "/v2/{project_id}/services/{service_id}/deployments",
+    "path_params": [
+      "service_id"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": "GroupConfig",
+    "body_fields": [
+      {
+        "json": "id",
+        "attr": "id",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "name",
+        "attr": "name",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "pool_id",
+        "attr": "pool_id",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "count",
+        "attr": "count",
+        "type": "int",
+        "nested_model": false
+      },
+      {
+        "json": "system_log_dump_enable",
+        "attr": "system_log_dump_enable",
+        "type": "bool",
+        "nested_model": false
+      },
+      {
+        "json": "unit_configs",
+        "attr": "unit_configs",
+        "type": "list[UnitConfig]",
+        "nested_model": false
+      },
+      {
+        "json": "weight",
+        "attr": "weight",
+        "type": "int",
+        "nested_model": false
+      },
+      {
+        "json": "secret_type",
+        "attr": "secret_type",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "secret_name",
+        "attr": "secret_name",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "priority",
+        "attr": "priority",
+        "type": "int",
+        "nested_model": false
+      },
+      {
+        "json": "high_avail_switch",
+        "attr": "high_avail_switch",
+        "type": "bool",
+        "nested_model": false
+      },
+      {
+        "json": "schedule_strategy",
+        "attr": "schedule_strategy",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "version",
+        "attr": "version",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "version_id",
+        "attr": "version_id",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "description",
+        "attr": "description",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "framework",
+        "attr": "framework",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "running_count",
+        "attr": "running_count",
+        "type": "int",
+        "nested_model": false
+      },
+      {
+        "json": "deploy_type",
+        "attr": "deploy_type",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "mirror_traffic_enable",
+        "attr": "mirror_traffic_enable",
+        "type": "bool",
+        "nested_model": false
+      },
+      {
+        "json": "mirror_traffic_weight",
+        "attr": "mirror_traffic_weight",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "version_count",
+        "attr": "version_count",
+        "type": "int",
+        "nested_model": false
+      },
+      {
+        "json": "workload_type",
+        "attr": "workload_type",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "update_at",
+        "attr": "update_at",
+        "type": "int",
+        "nested_model": false
+      },
+      {
+        "json": "model",
+        "attr": "model",
+        "type": "ModelResource",
+        "nested_model": true
+      },
+      {
+        "json": "advanced_config",
+        "attr": "advanced_config",
+        "type": "AdvancedConfig",
+        "nested_model": true
+      }
+    ]
+  },
+  "create_infer_deployment_hpa": {
+    "method": "POST",
+    "path": "/v2/{project_id}/services/{service_id}/deployments/{deployment_id}/hpa",
+    "path_params": [
+      "service_id",
+      "deployment_id"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": "CreateHpaRequestBody",
+    "body_fields": [
+      {
+        "json": "type",
+        "attr": "type",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "target_resource_id",
+        "attr": "target_resource_id",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "target_resource_type",
+        "attr": "target_resource_type",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "hpa_rules",
+        "attr": "hpa_rules",
+        "type": "list[HpaRules]",
+        "nested_model": false
+      },
+      {
+        "json": "workspace_id",
+        "attr": "workspace_id",
+        "type": "str",
+        "nested_model": false
+      }
+    ]
+  },
+  "create_infer_hra": {
+    "method": "POST",
+    "path": "/v2/{project_id}/services/{service_id}/deployments/{deployment_id}/hra",
+    "path_params": [
+      "service_id",
+      "deployment_id"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": "CreateHraRequestBody",
+    "body_fields": [
+      {
+        "json": "workspace_id",
+        "attr": "workspace_id",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "hra_rules",
+        "attr": "hra_rules",
+        "type": "list[HraRuleCreateRequest]",
+        "nested_model": false
+      },
+      {
+        "json": "disable",
+        "attr": "disable",
+        "type": "bool",
+        "nested_model": false
+      },
+      {
+        "json": "min_replicas",
+        "attr": "min_replicas",
+        "type": "int",
+        "nested_model": false
+      },
+      {
+        "json": "max_replicas",
+        "attr": "max_replicas",
+        "type": "int",
+        "nested_model": false
+      },
+      {
+        "json": "scale_window",
+        "attr": "scale_window",
+        "type": "int",
+        "nested_model": false
+      }
+    ]
+  },
+  "create_infer_intranet_connection": {
+    "method": "POST",
+    "path": "/v2/{project_id}/intranet-connection",
+    "path_params": [],
+    "query_params": [],
+    "header_params": [],
+    "body_type": "IntranetConnectionRequest",
+    "body_fields": [
+      {
+        "json": "service_id",
+        "attr": "service_id",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "scene",
+        "attr": "scene",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "vpc_id",
+        "attr": "vpc_id",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "subnet_id",
+        "attr": "subnet_id",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "pool_id",
+        "attr": "pool_id",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "type",
+        "attr": "type",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "dispatcher_group_id",
+        "attr": "dispatcher_group_id",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "custom_urls",
+        "attr": "custom_urls",
+        "type": "list[str]",
+        "nested_model": false
+      }
+    ]
+  },
+  "create_infer_service": {
+    "method": "POST",
+    "path": "/v2/{project_id}/services",
+    "path_params": [],
+    "query_params": [],
+    "header_params": [
+      "X-Auth-Token-Provider"
+    ],
+    "body_type": "ServiceCreateRequest",
+    "body_fields": [
+      {
+        "json": "name",
+        "attr": "name",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "version",
+        "attr": "version",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "description",
+        "attr": "description",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "type",
+        "attr": "type",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "deploy_type",
+        "attr": "deploy_type",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "group_configs",
+        "attr": "group_configs",
+        "type": "list[GroupConfig]",
+        "nested_model": false
+      },
+      {
+        "json": "runtime_config",
+        "attr": "runtime_config",
+        "type": "RuntimeConfigCreateRequest",
+        "nested_model": true
+      },
+      {
+        "json": "upgrade_config",
+        "attr": "upgrade_config",
+        "type": "UpgradeConfig",
+        "nested_model": true
+      },
+      {
+        "json": "lts_strategy",
+        "attr": "lts_strategy",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "log_configs",
+        "attr": "log_configs",
+        "type": "list[LtsConfigurationV2]",
+        "nested_model": false
+      },
+      {
+        "json": "tags",
+        "attr": "tags",
+        "type": "list[ServiceCreateRequestTags]",
+        "nested_model": false
+      },
+      {
+        "json": "workspace_id",
+        "attr": "workspace_id",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "schedule",
+        "attr": "schedule",
+        "type": "list[ScheduleConfig]",
+        "nested_model": false
+      },
+      {
+        "json": "custom_metrics_path",
+        "attr": "custom_metrics_path",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "deploy_timeout_minutes",
+        "attr": "deploy_timeout_minutes",
+        "type": "int",
+        "nested_model": false
+      },
+      {
+        "json": "task_type",
+        "attr": "task_type",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "workload_type",
+        "attr": "workload_type",
+        "type": "str",
+        "nested_model": false
+      }
+    ]
+  },
+  "create_infer_service_tag": {
+    "method": "POST",
+    "path": "/v2/{project_id}/modelarts-service-v2/{resource_id}/tags/create",
+    "path_params": [
+      "resource_id"
+    ],
+    "query_params": [
+      "workspace_id"
+    ],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": null
+  },
+  "create_infer_temp_api_key": {
+    "method": "POST",
+    "path": "/v2/{project_id}/services/api-keys/temp",
+    "path_params": [],
+    "query_params": [],
+    "header_params": [],
+    "body_type": "CreateTempApiKeyReq",
+    "body_fields": [
+      {
+        "json": "expire_time",
+        "attr": "expire_time",
+        "type": "int",
+        "nested_model": false
+      },
+      {
+        "json": "workspace_id",
+        "attr": "workspace_id",
+        "type": "str",
+        "nested_model": false
+      }
+    ]
+  },
+  "delete_infer_api_key": {
+    "method": "DELETE",
+    "path": "/v2/{project_id}/services/api-keys/{key_id}",
+    "path_params": [
+      "key_id"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": null
+  },
+  "delete_infer_deployment": {
+    "method": "DELETE",
+    "path": "/v2/{project_id}/services/{service_id}/deployments/{deployment_id}",
+    "path_params": [
+      "service_id",
+      "deployment_id"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": null
+  },
+  "delete_infer_deployment_hpa": {
+    "method": "DELETE",
+    "path": "/v2/{project_id}/services/{service_id}/deployments/{deployment_id}/hpa",
+    "path_params": [
+      "service_id",
+      "deployment_id"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": null
+  },
+  "delete_infer_deployment_instance": {
+    "method": "DELETE",
+    "path": "/v2/{project_id}/services/{id}/deployments/{deployment_name}/instances/{name}",
+    "path_params": [
+      "id",
+      "deployment_name",
+      "name"
+    ],
+    "query_params": [
+      "force",
+      "operation"
+    ],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": null
+  },
+  "delete_infer_deployment_pod": {
+    "method": "DELETE",
+    "path": "/v2/{project_id}/services/{id}/deployments/{deployment_name}/instances/{instance_name}/pods/{name}",
+    "path_params": [
+      "id",
+      "deployment_name",
+      "instance_name",
+      "name"
+    ],
+    "query_params": [
+      "force"
+    ],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": null
+  },
+  "delete_infer_deployment_version": {
+    "method": "DELETE",
+    "path": "/v2/{project_id}/services/{service_id}/deployments/{deployment_id}/versions/{version}",
+    "path_params": [
+      "service_id",
+      "version",
+      "deployment_id"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": null
+  },
+  "delete_infer_service_tag": {
+    "method": "DELETE",
+    "path": "/v2/{project_id}/modelarts-service-v2/{resource_id}/tags/delete",
+    "path_params": [
+      "resource_id"
+    ],
+    "query_params": [
+      "workspace_id"
+    ],
+    "header_params": [],
+    "body_type": "DeleteInferTmsTagsRequest",
+    "body_fields": [
+      {
+        "json": "tags",
+        "attr": "tags",
+        "type": "list[TmsTagForDeletion]",
+        "nested_model": false
+      },
+      {
+        "json": "resource_id",
+        "attr": "resource_id",
+        "type": "str",
+        "nested_model": false
+      }
+    ]
+  },
+  "list_infer_api_keys": {
+    "method": "GET",
+    "path": "/v2/{project_id}/services/api-keys",
+    "path_params": [],
+    "query_params": [
+      "scope",
+      "service_id",
+      "name",
+      "service_name",
+      "key_id",
+      "limit",
+      "offset",
+      "workspace_id",
+      "with_user_scope"
+    ],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": null
+  },
+  "list_infer_cluster_flavors": {
+    "method": "GET",
+    "path": "/v2/{project_id}/services/flavors",
+    "path_params": [],
+    "query_params": [
+      "flavor_type",
+      "limit",
+      "offset"
+    ],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": null
+  },
+  "list_infer_deployment_hpa_events": {
+    "method": "GET",
+    "path": "/v2/{project_id}/services/{service_id}/deployments/{deployment_id}/hpa/events",
+    "path_params": [
+      "service_id",
+      "deployment_id"
+    ],
+    "query_params": [
+      "limit",
+      "offset",
+      "sort_key",
+      "sort_dir"
+    ],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": null
+  },
+  "list_infer_deployment_instances": {
+    "method": "GET",
+    "path": "/v2/{project_id}/services/{id}/deployments/{name}/instances",
+    "path_params": [
+      "id",
+      "name"
+    ],
+    "query_params": [
+      "status",
+      "limit",
+      "offset",
+      "instance_name"
+    ],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": null
+  },
+  "list_infer_deployment_pod_events": {
+    "method": "GET",
+    "path": "/v2/{project_id}/services/{id}/deployments/{deployment_name}/instances/{instance_name}/pods/{name}/events",
+    "path_params": [
+      "id",
+      "deployment_name",
+      "instance_name",
+      "name"
+    ],
+    "query_params": [
+      "start_time",
+      "end_time"
+    ],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": null
+  },
+  "list_infer_deployment_pods": {
+    "method": "GET",
+    "path": "/v2/{project_id}/services/{id}/deployments/{deployment_name}/instances/{name}/pods",
+    "path_params": [
+      "id",
+      "deployment_name",
+      "name"
+    ],
+    "query_params": [
+      "status",
+      "limit",
+      "offset",
+      "pod_name",
+      "pod_id",
+      "pod_node_ip",
+      "pod_node_name",
+      "pod_role_name"
+    ],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": null
+  },
+  "list_infer_deployment_versions": {
+    "method": "GET",
+    "path": "/v2/{project_id}/services/{service_id}/deployments/{deployment_id}/versions",
+    "path_params": [
+      "service_id",
+      "deployment_id"
+    ],
+    "query_params": [
+      "sort_key",
+      "limit",
+      "offset"
+    ],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": null
+  },
+  "list_infer_deployments": {
+    "method": "GET",
+    "path": "/v2/{project_id}/services/{service_id}/deployments",
+    "path_params": [
+      "service_id"
+    ],
+    "query_params": [
+      "sort_key",
+      "status",
+      "sort_dir",
+      "limit",
+      "offset",
+      "delete_after"
+    ],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": null
+  },
+  "list_infer_intranet_connection_applications": {
+    "method": "GET",
+    "path": "/v2/{project_id}/intranet-connection/requests",
+    "path_params": [],
+    "query_params": [
+      "scene",
+      "status",
+      "id",
+      "service_id",
+      "service_name",
+      "vpc_id",
+      "vpc_name",
+      "pool_id",
+      "offset",
+      "limit",
+      "workspace_id",
+      "sort_dir",
+      "sort_key"
+    ],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": null
+  },
+  "list_infer_intranet_connection_reviews": {
+    "method": "GET",
+    "path": "/v2/{project_id}/intranet-connection/reviews",
+    "path_params": [],
+    "query_params": [
+      "scene",
+      "id",
+      "applicant_domain_id",
+      "service_id",
+      "applicant_user_name",
+      "service_name",
+      "vpc_name",
+      "vpc_id",
+      "pool_id",
+      "sort_key",
+      "limit",
+      "offset",
+      "status",
+      "type"
+    ],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": null
+  },
+  "list_infer_service_events": {
+    "method": "GET",
+    "path": "/v2/{project_id}/services/{service_id}/events",
+    "path_params": [
+      "service_id"
+    ],
+    "query_params": [
+      "event_type",
+      "start_time",
+      "end_time",
+      "event_info_key",
+      "limit",
+      "offset",
+      "sort_key",
+      "sort_dir"
+    ],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": null
+  },
+  "list_infer_service_tags": {
+    "method": "GET",
+    "path": "/v2/{project_id}/modelarts-service-v2/tags",
+    "path_params": [],
+    "query_params": [
+      "workspace_id"
+    ],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": null
+  },
+  "list_infer_services": {
+    "method": "GET",
+    "path": "/v2/{project_id}/services",
+    "path_params": [],
+    "query_params": [
+      "id",
+      "pool_id",
+      "pool_name",
+      "sort_key",
+      "status",
+      "name",
+      "auth_type",
+      "type",
+      "description",
+      "workspace_id",
+      "user_name",
+      "tags",
+      "asset_id",
+      "node_ip",
+      "sort_dir",
+      "limit",
+      "offset"
+    ],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": null
+  },
+  "list_infer_services_by_tags": {
+    "method": "POST",
+    "path": "/v2/{project_id}/modelarts-service-v2/resource-instances/filter",
+    "path_params": [],
+    "query_params": [
+      "limit",
+      "offset",
+      "workspace_id"
+    ],
+    "header_params": [],
+    "body_type": "QueryTmsResourceRequest",
+    "body_fields": [
+      {
+        "json": "matches",
+        "attr": "matches",
+        "type": "list[TmsMatch]",
+        "nested_model": false
+      },
+      {
+        "json": "tags",
+        "attr": "tags",
+        "type": "list[CombineInferTmsTags]",
+        "nested_model": false
+      },
+      {
+        "json": "without_any_tag",
+        "attr": "without_any_tag",
+        "type": "bool",
+        "nested_model": false
+      },
+      {
+        "json": "limit",
+        "attr": "limit",
+        "type": "int",
+        "nested_model": false
+      },
+      {
+        "json": "offset",
+        "attr": "offset",
+        "type": "int",
+        "nested_model": false
+      }
+    ]
+  },
+  "modify_infer_intranet_connections": {
+    "method": "POST",
+    "path": "/v2/{project_id}/intranet-connection/{id}/modify",
+    "path_params": [
+      "id"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": "IntranetConnectionModifyRequest",
+    "body_fields": [
+      {
+        "json": "custom_urls",
+        "attr": "custom_urls",
+        "type": "list[str]",
+        "nested_model": false
+      }
+    ]
+  },
+  "show_infer_deployment": {
+    "method": "GET",
+    "path": "/v2/{project_id}/services/{service_id}/deployments/{deployment_id}",
+    "path_params": [
+      "service_id",
+      "deployment_id"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": null
+  },
+  "show_infer_deployment_hpa": {
+    "method": "GET",
+    "path": "/v2/{project_id}/services/{service_id}/deployments/{deployment_id}/hpa",
+    "path_params": [
+      "service_id",
+      "deployment_id"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": null
+  },
+  "show_infer_deployment_version": {
+    "method": "GET",
+    "path": "/v2/{project_id}/services/{service_id}/deployments/{deployment_id}/versions/{version}",
+    "path_params": [
+      "service_id",
+      "version",
+      "deployment_id"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": null
+  },
+  "show_infer_hra": {
+    "method": "GET",
+    "path": "/v2/{project_id}/services/{service_id}/deployments/{deployment_id}/hra",
+    "path_params": [
+      "service_id",
+      "deployment_id"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": null
+  },
+  "show_infer_service": {
+    "method": "GET",
+    "path": "/v2/{project_id}/services/{service_id}",
+    "path_params": [
+      "service_id"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": null
+  },
+  "show_infer_service_cluster": {
+    "method": "GET",
+    "path": "/v2/{project_id}/services/clusters/{id}",
+    "path_params": [
+      "id"
+    ],
+    "query_params": [],
+    "header_params": [
+      "X-User-Token"
+    ],
+    "body_type": null,
+    "body_fields": null
+  },
+  "show_infer_service_tags": {
+    "method": "GET",
+    "path": "/v2/{project_id}/modelarts-service-v2/{resource_id}/tags",
+    "path_params": [
+      "resource_id"
+    ],
+    "query_params": [
+      "workspace_id"
+    ],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": null
+  },
+  "start_infer_deployment": {
+    "method": "POST",
+    "path": "/v2/{project_id}/services/{service_id}/deployments/{deployment_id}/start",
+    "path_params": [
+      "service_id",
+      "deployment_id"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": null
+  },
+  "start_infer_service": {
+    "method": "POST",
+    "path": "/v2/{project_id}/services/{service_id}/start",
+    "path_params": [
+      "service_id"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": null
+  },
+  "stop_infer_deployment": {
+    "method": "POST",
+    "path": "/v2/{project_id}/services/{service_id}/deployments/{deployment_id}/stop",
+    "path_params": [
+      "service_id",
+      "deployment_id"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": null
+  },
+  "stop_infer_service": {
+    "method": "POST",
+    "path": "/v2/{project_id}/services/{service_id}/stop",
+    "path_params": [
+      "service_id"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": null
+  },
+  "switch_infer_deployment_version": {
+    "method": "POST",
+    "path": "/v2/{project_id}/services/{service_id}/deployments/{deployment_id}/versions/{version}/switch",
+    "path_params": [
+      "service_id",
+      "deployment_id",
+      "version"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": "SwitchInferDeploymentVersionRequestBody",
+    "body_fields": [
+      {
+        "json": "service_id",
+        "attr": "service_id",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "target_deployment_version",
+        "attr": "target_deployment_version",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "infer_name",
+        "attr": "infer_name",
+        "type": "str",
+        "nested_model": false
+      }
+    ]
+  },
+  "unbind_infer_api_key": {
+    "method": "POST",
+    "path": "/v2/{project_id}/services/{service_id}/api-keys/{key_id}/unbind",
+    "path_params": [
+      "service_id",
+      "key_id"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": null
+  },
+  "update_infer_deployment": {
+    "method": "PUT",
+    "path": "/v2/{project_id}/services/{service_id}/deployments/{deployment_id}",
+    "path_params": [
+      "service_id",
+      "deployment_id"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": "GroupConfigUpdateRequest",
+    "body_fields": [
+      {
+        "json": "id",
+        "attr": "id",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "name",
+        "attr": "name",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "pool_id",
+        "attr": "pool_id",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "framework",
+        "attr": "framework",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "count",
+        "attr": "count",
+        "type": "int",
+        "nested_model": false
+      },
+      {
+        "json": "deploy_type",
+        "attr": "deploy_type",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "system_log_dump_enable",
+        "attr": "system_log_dump_enable",
+        "type": "bool",
+        "nested_model": false
+      },
+      {
+        "json": "unit_configs",
+        "attr": "unit_configs",
+        "type": "list[UnitConfig]",
+        "nested_model": false
+      },
+      {
+        "json": "weight",
+        "attr": "weight",
+        "type": "int",
+        "nested_model": false
+      },
+      {
+        "json": "secret_type",
+        "attr": "secret_type",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "secret_name",
+        "attr": "secret_name",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "priority",
+        "attr": "priority",
+        "type": "int",
+        "nested_model": false
+      },
+      {
+        "json": "high_avail_switch",
+        "attr": "high_avail_switch",
+        "type": "bool",
+        "nested_model": false
+      },
+      {
+        "json": "description",
+        "attr": "description",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "advanced_config",
+        "attr": "advanced_config",
+        "type": "AdvancedConfig",
+        "nested_model": true
+      },
+      {
+        "json": "model",
+        "attr": "model",
+        "type": "GroupModel",
+        "nested_model": true
+      },
+      {
+        "json": "mirror_traffic_enable",
+        "attr": "mirror_traffic_enable",
+        "type": "bool",
+        "nested_model": false
+      },
+      {
+        "json": "mirror_traffic_weight",
+        "attr": "mirror_traffic_weight",
+        "type": "int",
+        "nested_model": false
+      },
+      {
+        "json": "status",
+        "attr": "status",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "deployment_task_limit",
+        "attr": "deployment_task_limit",
+        "type": "DeploymentTaskLimit",
+        "nested_model": true
+      },
+      {
+        "json": "schedule_strategy",
+        "attr": "schedule_strategy",
+        "type": "str",
+        "nested_model": false
+      }
+    ]
+  },
+  "update_infer_deployment_hpa": {
+    "method": "PUT",
+    "path": "/v2/{project_id}/services/{service_id}/deployments/{deployment_id}/hpa",
+    "path_params": [
+      "service_id",
+      "deployment_id"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": "UpdateHpaRequestBody",
+    "body_fields": [
+      {
+        "json": "id",
+        "attr": "id",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "hpa_rules",
+        "attr": "hpa_rules",
+        "type": "list[HpaRules]",
+        "nested_model": false
+      },
+      {
+        "json": "workspace_id",
+        "attr": "workspace_id",
+        "type": "str",
+        "nested_model": false
+      }
+    ]
+  },
+  "update_infer_deployment_scale": {
+    "method": "PUT",
+    "path": "/v2/{project_id}/services/{service_id}/deployments/{deployment_name}/scale",
+    "path_params": [
+      "service_id",
+      "deployment_name"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": "UpdateInferDeploymentScale",
+    "body_fields": [
+      {
+        "json": "count",
+        "attr": "count",
+        "type": "int",
+        "nested_model": false
+      }
+    ]
+  },
+  "update_infer_hra": {
+    "method": "PUT",
+    "path": "/v2/{project_id}/services/{service_id}/deployments/{deployment_id}/hra",
+    "path_params": [
+      "service_id",
+      "deployment_id"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": "UpdateHraRequestBody",
+    "body_fields": [
+      {
+        "json": "workspace_id",
+        "attr": "workspace_id",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "hra_rules",
+        "attr": "hra_rules",
+        "type": "list[HraRuleUpdateRequest]",
+        "nested_model": false
+      },
+      {
+        "json": "disable",
+        "attr": "disable",
+        "type": "bool",
+        "nested_model": false
+      },
+      {
+        "json": "min_replicas",
+        "attr": "min_replicas",
+        "type": "int",
+        "nested_model": false
+      },
+      {
+        "json": "max_replicas",
+        "attr": "max_replicas",
+        "type": "int",
+        "nested_model": false
+      },
+      {
+        "json": "scale_window",
+        "attr": "scale_window",
+        "type": "int",
+        "nested_model": false
+      }
+    ]
+  },
+  "update_infer_intranet_connection": {
+    "method": "PUT",
+    "path": "/v2/{project_id}/intranet-connection/{id}",
+    "path_params": [
+      "id"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": "UpdateIntranetConnectionRequestBody",
+    "body_fields": [
+      {
+        "json": "action",
+        "attr": "action",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "reason",
+        "attr": "reason",
+        "type": "str",
+        "nested_model": false
+      }
+    ]
+  },
+  "update_infer_service": {
+    "method": "PUT",
+    "path": "/v2/{project_id}/services/{service_id}",
+    "path_params": [
+      "service_id"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": "ServiceUpdateRequest",
+    "body_fields": [
+      {
+        "json": "id",
+        "attr": "id",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "name",
+        "attr": "name",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "deploy_timeout_minutes",
+        "attr": "deploy_timeout_minutes",
+        "type": "int",
+        "nested_model": false
+      },
+      {
+        "json": "version",
+        "attr": "version",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "description",
+        "attr": "description",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "group_configs",
+        "attr": "group_configs",
+        "type": "list[GroupConfig]",
+        "nested_model": false
+      },
+      {
+        "json": "runtime_config",
+        "attr": "runtime_config",
+        "type": "RuntimeConfigUpdateRequest",
+        "nested_model": true
+      },
+      {
+        "json": "upgrade_config",
+        "attr": "upgrade_config",
+        "type": "UpgradeConfig",
+        "nested_model": true
+      },
+      {
+        "json": "lts_strategy",
+        "attr": "lts_strategy",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "log_configs",
+        "attr": "log_configs",
+        "type": "list[LtsConfigurationV2]",
+        "nested_model": false
+      },
+      {
+        "json": "tags",
+        "attr": "tags",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "workspace_id",
+        "attr": "workspace_id",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "schedule",
+        "attr": "schedule",
+        "type": "list[ScheduleConfig]",
+        "nested_model": false
+      },
+      {
+        "json": "custom_metrics_path",
+        "attr": "custom_metrics_path",
+        "type": "str",
+        "nested_model": false
+      },
+      {
+        "json": "task_type",
+        "attr": "task_type",
+        "type": "str",
+        "nested_model": false
+      }
+    ]
+  },
+  "create_ckpt_warm_up_task": {
+    "method": "POST",
+    "path": "/v2/{project_id}/pools/{pool_name}/ckpt-warm-up-task",
+    "path_params": [
+      "pool_name"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": "CreateCkptWarmUpTaskRequest",
+    "body_fields": [
+      {
+        "json": "metadata",
+        "attr": "metadata",
+        "type": "object",
+        "required": true,
+        "nested_model": true,
+        "description": "元数据",
+        "nested_fields": [
+          {
+            "json": "labels",
+            "type": "object",
+            "required": true,
+            "description": "标签信息",
+            "nested_fields": [
+              {
+                "json": "os.modelarts/name",
+                "type": "string",
+                "required": true,
+                "description": "模型预热任务名称",
+                "example": "my-warmup-task"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "json": "spec",
+        "attr": "spec",
+        "type": "object",
+        "required": true,
+        "nested_model": true,
+        "description": "模型预热任务配置信息",
+        "nested_fields": [
+          {
+            "json": "provider",
+            "type": "string",
+            "required": true,
+            "description": "存储提供者，枚举值 MEM 表示内存",
+            "example": "MEM"
+          },
+          {
+            "json": "maxCacheSize",
+            "type": "string",
+            "required": true,
+            "description": "最大空间占用大小（GB）",
+            "example": "1"
+          },
+          {
+            "json": "obsUrl",
+            "type": "string",
+            "required": true,
+            "description": "模型文件 OBS 源 Url",
+            "example": "obs://bucket/path/model"
+          },
+          {
+            "json": "replicas",
+            "type": "integer",
+            "required": true,
+            "description": "期望预热节点数",
+            "example": 1
+          },
+          {
+            "json": "extendParams",
+            "type": "object",
+            "required": false,
+            "description": "高级选项",
+            "nested_fields": [
+              {
+                "json": "userId",
+                "type": "string",
+                "required": false,
+                "description": "下载模型文件所属的 linux 用户 ID（≤65535）",
+                "example": "1021"
+              },
+              {
+                "json": "userGroupId",
+                "type": "string",
+                "required": false,
+                "description": "下载模型文件所属的 linux 用户组 ID（≤65535）",
+                "example": "1022"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "list_ckpt_warm_up_tasks": {
+    "method": "GET",
+    "path": "/v2/{project_id}/pools/{pool_name}/ckpt-warm-up-task",
+    "path_params": [
+      "pool_name"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": []
+  },
+  "update_ckpt_warm_up_task": {
+    "method": "PATCH",
+    "path": "/v2/{project_id}/pools/{pool_name}/ckpt-warm-up-task/{ckpt_warm_up_task_name}",
+    "path_params": [
+      "pool_name",
+      "ckpt_warm_up_task_name"
+    ],
+    "query_params": [],
+    "header_params": [
+      "Content-Type"
+    ],
+    "content_type": "application/merge-patch+json",
+    "body_type": "PatchCkptWarmUpTaskRequest",
+    "body_fields": [
+      {
+        "json": "spec",
+        "attr": "spec",
+        "type": "object",
+        "required": false,
+        "nested_model": true,
+        "description": "模型预热任务配置信息（merge-patch）",
+        "nested_fields": [
+          {
+            "json": "replicas",
+            "type": "integer",
+            "required": false,
+            "description": "期望预热节点数",
+            "example": 3
+          }
+        ]
+      }
+    ]
+  },
+  "delete_ckpt_warm_up_task": {
+    "method": "DELETE",
+    "path": "/v2/{project_id}/pools/{pool_name}/ckpt-warm-up-task/{ckpt_warm_up_task_name}",
+    "path_params": [
+      "pool_name",
+      "ckpt_warm_up_task_name"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": []
+  },
+  "show_ckpt_warm_up_task": {
+    "method": "GET",
+    "path": "/v2/{project_id}/pools/{pool_name}/ckpt-warm-up-task/{ckpt_warm_up_task_name}",
+    "path_params": [
+      "pool_name",
+      "ckpt_warm_up_task_name"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": []
+  }
+}

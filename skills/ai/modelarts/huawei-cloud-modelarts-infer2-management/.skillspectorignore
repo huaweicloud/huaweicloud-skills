@@ -1,0 +1,2 @@
+# AST7: getattr() 动态属性访问 — 用于 PATH_ALIASES 动态生成 CLI 参数，非安全风险
+AST7:scripts/infer_api.py:263 → 动态 CLI 参数映射（PATH_ALIASES），非外部输入，无注入风险
