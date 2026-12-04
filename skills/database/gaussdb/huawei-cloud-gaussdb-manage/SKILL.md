@@ -1,15 +1,15 @@
 ---
 name: huawei-cloud-gaussdb-manage
-version: "0.1.1"
 description: |
   Manage the Huawei Cloud GaussDB (openGauss) control plane through the huaweicloud-gaussdb MCP connection provided by mcp_huaweicloud_gaussdb 0.1.1.
   Inspect and provision instances, compare configurations and pre-purchase quotes, manage backups and parameters,
   diagnose slow SQL and CES metrics, track tasks, and handle yearly or monthly orders with explicit approval.
   Use when the request specifies MCP or the huaweicloud-gaussdb connection. Triggers include "GaussDB MCP",
   "GaussDB MCP 创建实例", "用 MCP 查 GaussDB 备份", "用 MCP 分析 GaussDB 慢 SQL", and "用 MCP 查 GaussDB 订单".
-  The repository skill huawei-cloud-gaussdb-instance-management covers direct KooCLI (hcloud) workflows.
   Excludes GaussDB for MySQL, DRS, direct KooCLI administration, Terraform provisioning, and database SQL execution.
 tags: [huawei-cloud, gaussdb, database, mcp, operations]
+metadata:
+  version: "1.0.0"
 ---
 
 # Huawei Cloud GaussDB Management
