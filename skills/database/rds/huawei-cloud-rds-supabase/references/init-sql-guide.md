@@ -31,7 +31,11 @@ CREATE POLICY t_select ON public.t
     FOR SELECT TO authenticated USING (user_id = auth.uid());
 ```
 
-- Identity predicates: `auth.uid()` is deployed on current instances and is the preferred form; on instances without the helper, use `(select current_setting('request.jwt.claims', true)::jsonb ->> 'sub')::uuid`. Never reference `request.jwt.claims` bare — PostgreSQL parses it as a table reference and the batch fails with SQLSTATE 42P01
+- Identity predicates — two forms chosen by instance generation, not interchangeable styles:
+    - `auth.uid()` (preferred, current-generation instances): the platform maintains this helper and keeps it tracking how JWT claims are exposed; it returns `NULL`, not an error, when no JWT is present.
+    - `(select current_setting('request.jwt.claims', true)::jsonb ->> 'sub')::uuid` (fallback): core PostgreSQL, zero schema dependency — for instances without the helper (older generations, restored dumps, unverified provenance). The `true` (missing_ok) argument is mandatory.
+    - Why the fallback is not deletable: helper existence is a platform-schema property, not a PostgreSQL guarantee — 2026-11-generation instances shipped without it, current generations ship with it (probed live 2026-12). PostgreSQL resolves function references when `CREATE POLICY` is validated, so on an instance without the helper the entire init.sql batch fails at DDL time and rolls back — a hard deploy failure, not a degraded predicate. Scripts that must deploy on every instance generation keep the `current_setting` form.
+    - Never reference `request.jwt.claims` bare — PostgreSQL parses it as a table reference and the batch fails with SQLSTATE 42P01.
 - A table with RLS enabled but no policy returns no rows (a safe default); a table without RLS enabled is visible to every role with privileges on it (advisor 0013 reports it)
 - Write policies need both `USING` (visibility) and `WITH CHECK` (writability)
 - Internal tables (service_role only) need not be exposed to anon/authenticated

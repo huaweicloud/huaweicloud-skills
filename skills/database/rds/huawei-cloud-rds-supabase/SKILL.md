@@ -169,7 +169,7 @@ Follow references/verification-method.md (load when validating a deployment): th
 ## Notes
 
 - Two independent layers of read-only enforcement: the `execute_sql` parameter `read_only` limits a single call to read-only statements (the gate also rejects data-modifying WITH and EXPLAIN ANALYZE), while `HUAWEICLOUD_MCP_READ_ONLY=true` blocks all WRITE tools at the server level.
-- RLS identity predicates: prefer `auth.uid()` (the platform helper is deployed on current instances); on instances without it, use `(select current_setting('request.jwt.claims', true)::jsonb ->> 'sub')::uuid`. Never reference `request.jwt.claims` bare — PostgreSQL parses it as a table reference and the statement fails with SQLSTATE 42P01.
+- RLS identity predicates: prefer `auth.uid()` (platform-maintained, tracks claim plumbing, `NULL` without JWT); keep the fallback `(select current_setting('request.jwt.claims', true)::jsonb ->> 'sub')::uuid` for instances without the helper — helper existence is generation-dependent, and a missing helper fails the whole batch at `CREATE POLICY` validation. Never reference `request.jwt.claims` bare — PostgreSQL parses it as a table reference and the statement fails with SQLSTATE 42P01.
 - Advisor security codes: `0013` RLS not enabled, `0007` policy exists but RLS disabled, `0008` RLS enabled without a policy.
 - `public.migrations` is a platform-internal object: do not read, write, or depend on it.
 - The Kong gateway times out at about 60 s; split long scripts into multiple batches.
