@@ -4,7 +4,7 @@
 
 ## 1. 动态安装与注册范围（本技能默认行为）
 
-skill 被 Supabase 生命周期管理及相关操作触发时，MCP 服务端**自动动态安装部署**——安装不是用户前置条件。agent 按本节流程完成安装部署；来源锁定与钉版见第 2、4 节。
+skill 被 Supabase 生命周期管理及相关操作触发时，MCP 服务端**自动动态安装部署**——安装不是用户前置条件。agent 按本节流程完成安装部署；来源锁定与分支跟踪见第 2、4 节。
 
 ### 1.1 安装部署流程（首次安装需用户确认）
 
@@ -12,7 +12,7 @@ skill 被 Supabase 生命周期管理及相关操作触发时，MCP 服务端**�
 |---|---|---|
 | 1. 检测 | `tools/list` 无本服务端，或连接失败 | 进入安装部署流程 |
 | 2. 方案确认（首次） | 向用户展示安装部署方案并确认 | 默认项目级注册到**当前会话项目**（「项目根」判定见 1.3）、检出目录、注册文件位置、写入的配置项清单（见 1.2）与**安装后需重启会话加载原生工具**一并说明；确认后才执行。已有注册的后续会话检测通过即直接使用，不重复确认 |
-| 3. 检出 | clone 并钉住已验证 commit 到**本项目独立目录** | `<项目根>/.mcp-servers/rds-supabase-fullstack`（命令见第 4 节，gitignore 见 1.4）；每项目独立一份，互不影响 |
+| 3. 检出 | clone 到**本项目独立目录**（默认 main 分支） | `<项目根>/.mcp-servers/rds-supabase-fullstack`（命令见第 4 节，gitignore 见 1.4）；每项目独立一份，互不影响 |
 | 4. 依赖 | 包目录内 `uv sync` | uv 经包管理器安装（见第 3 节） |
 | 5. 注册 | 写入宿主的**项目级**配置（文件位置见 1.3） | env 只含项目级配置（区域/端点/项目 ID/请求注册表/本地执行记录），**不含凭据**（模板见第 5 节）。注册写入后**重启宿主会话**加载原生工具面——Claude Code 项目级 `.mcp.json` 会话内批准一次即连；CodeArts 修改既有条目后须手动重启会话 |
 | 6. 凭据 | 凭据从**用户级**读取（见 1.2） | 未配置则按 1.2「回退」引导用户带外配置后重启会话再验 |
@@ -69,7 +69,7 @@ skill 被 Supabase 生命周期管理及相关操作触发时，MCP 服务端**�
 .mcp-secrets/
 ```
 
-- `.mcp-servers/`：服务端源码检出（钉版 commit）与依赖环境——体积较大，绝不提交。
+- `.mcp-servers/`：服务端源码检出（main 分支）与依赖环境——体积较大，绝不提交。
 - `.mcp-secrets/`：请求注册表（0600）与本地执行记录——绝不提交。
 
 ## 2. 服务与安装来源
@@ -83,7 +83,7 @@ skill 被 Supabase 生命周期管理及相关操作触发时，MCP 服务端**�
 
 安装来源唯一且锁定：
 
-- ✅ **唯一来源：rds-supabase-fullstack 仓库检出**（https://github.com/huaweicloud/rds-supabase-fullstack ，包位于 `server/mcp_huaweicloud_rds_supabase_mgr/`，检出后钉住已验证 commit，见第 4 节）。依赖 `huaweicloud-mcp-core` 经 `tool.uv.sources` 钉死仓库内本地路径，依赖解析必须以该仓库检出为根，`uv sync` / `uv run` 须在包目录内执行。
+- ✅ **唯一来源：rds-supabase-fullstack 仓库检出**（https://github.com/huaweicloud/rds-supabase-fullstack ，包位于 `server/mcp_huaweicloud_rds_supabase_mgr/`，检出 main 分支，见第 4 节）。依赖 `huaweicloud-mcp-core` 经 `tool.uv.sources` 钉死仓库内本地路径，依赖解析必须以该仓库检出为根，`uv sync` / `uv run` 须在包目录内执行。
 - ❌ 该包**未发布到 PyPI**：`uvx mcp-huaweicloud-rds-supabase-mgr@latest` 拉不起本服务；PyPI 上的同名第三方包不是本服务，**禁止安装**——装上即错装，工具清单与安全护栏均不受本仓库约束。
 
 ## 3. 前置条件
@@ -120,15 +120,12 @@ winget install astral-sh.uv
 > 动态安装按下方命令原样执行——clone 目标即 1.1 第 3 步的项目内目录 `<项目根>/.mcp-servers/rds-supabase-fullstack`。手动安装时检出位置自选，但须与注册模板 args 中的路径一致。
 
 ```bash
-git clone https://github.com/huaweicloud/rds-supabase-fullstack.git "<项目根>/.mcp-servers/rds-supabase-fullstack"
-cd "<项目根>/.mcp-servers/rds-supabase-fullstack"
-git checkout f93cde8d0e40fdec1f55c01c002ad34baa3e6aa1   # 钉住已验证 commit（服务端 0.1.0，2026-12-02 核对）
-cd server/mcp_huaweicloud_rds_supabase_mgr
+DIR="<项目根>/.mcp-servers/rds-supabase-fullstack"
+if [ -d "$DIR/.git" ]; then git -C "$DIR" fetch origin main && git -C "$DIR" checkout main && git -C "$DIR" pull --ff-only origin main; else git clone https://github.com/huaweicloud/rds-supabase-fullstack.git "$DIR"; fi
+cd "$DIR/server/mcp_huaweicloud_rds_supabase_mgr"
 uv sync
 uv run mcp-huaweicloud-rds-supabase-mgr --help
 ```
-
-> 钉住的 commit 为本文档编写时验证过的版本；升级服务端时先在上游仓确认目标 commit（变更日志/评审），更新本行的 SHA 后再同步更新 skill 内容。
 
 诊断 CLI（在包目录内执行；不提交云写操作，摘要不含资源值与凭据）：
 

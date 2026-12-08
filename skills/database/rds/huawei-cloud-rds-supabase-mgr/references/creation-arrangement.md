@@ -22,7 +22,7 @@
 3. **OBS 关键可选模块**：needs_storage 答复后给复用/新建两方案。
 4. **SSL 配置与公网访问（EIP）两个独立模块**：needs_ssl/needs_public_access 答复后输出——
    - SSL 给证书获取三路径：复用（`list_ssl_certificates`）/ 购买（`purchase_supabase_ssl_cert`，推荐）/ 导入自有，免费档 DV_SSL_CERT_BASIC；SCM 为全局服务，证书盘点与购买区域固定 cn-north-4，`list_ssl_certificates` 的 limit 参数硬约束 10-50。
-   - 公网给 EIP 购买基线：按需计费固定（不支持包周期）+ 全动态 BGP 独享带宽；计费方式（bandwidth 按带宽/traffic 按流量）与带宽大小均由用户决策（无默认），基线附收费标准（官方示例：bandwidth 6Mbps≈0.565 元/小时、traffic 0.64 元/GB、IP 保有费 0.02 元/小时；traffic 单 EIP 峰值上限 300Mbps）。
+   - 公网给 EIP 购买基线：按需计费固定（不支持包周期）+ 全动态 BGP 独享带宽；计费方式（bandwidth 按带宽/traffic 按流量）与带宽大小均由用户决策（无默认），基线附收费标准（官方示例：bandwidth 6Mbps≈0.565 元/小时、traffic 0.64 元/GB、IP 保有费 0.02 元/小时；traffic 单 EIP 峰值上限 300Mbps）；承接时序决策——提前购/创建后配均对应 needs_public_access=true，仅内网为 false；提前购分支在创建等待期内购 EIP、应用就绪后绑定（购买可先于应用，绑定须应用就绪后）。
 5. **步骤化 creation_flow**：实际创建 1:1 严格按 creation_flow 执行（新建见场景一 creation-new.md，挂载见场景二 creation-existing.md），不偏离目标与计划。
 6. **创建后动作**：SSL 分支 `list_ssl_certificates`→`purchase_supabase_ssl_cert`→`change_supabase_ssl`。
 7. **decision_points 与秘密边界**。
@@ -30,4 +30,6 @@
 ## 验证方式
 
 - 基线中存储、公网、HTTPS 等关键决策点均已明确，未明确的以 decision_points 开放呈现，不替用户决定；
-- 三大必选模块参数均来自实时发现而非写死。
+- 三大必选模块参数均来自实时发现而非写死；
+- 应用规格选型必须告知推荐语义：推荐为生产档（通用型 ≥8GB 最小可售，如 2U8G），向用户展示 `flavor_options.production` 块——具体规格码与 vCPU/内存、最低适配档性质（更大负载可在 groups 清单选更高档）；2U4G 级规格不推荐，仅测试验证场景可用、生产环境不可用；无生产档时 recommended 为 null 且如实告知。
+- 公网访问时序三选一（等待期内提前购 / 创建后配置 / 仅内网）已答复并落到 needs_public_access；提前购分支明确购买与绑定时点（购买可先于应用、绑定须应用就绪后）。

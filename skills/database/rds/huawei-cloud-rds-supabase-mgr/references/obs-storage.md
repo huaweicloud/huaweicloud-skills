@@ -8,7 +8,7 @@
 
 | 步骤 | 工具 | 关键参数 | 校验点 |
 |---|---|---|---|
-| 1. 两选择 | `discover_supabase_storage` | app_name | 复用（私有优先，公共桶标注匿名公开风险）/ 新建（推荐）；附读测试与凭证检测 |
+| 1. 两选择 | `discover_supabase_storage` | app_name | 启用与否按 discovery 的 default+decision_rule 消费——default 仅意图未明回退值，decision_rule/用户答复定夺：要传文件→创建时当场启用并接线，不要→`{"enabled":false}` 事后可 `update_supabase_storage` 补开；已决定启用后选桶方案：复用（私有优先，公共桶标注匿名公开风险）/ 新建（桶方案默认）；附读测试与凭证检测 |
 | 2. 新建桶 | `create_supabase_new_obs` | app_name、redundancy=multi_az/single_az | 私有桶、标准存储、阻止公共访问固定开启；重名自动追加 4 位短 uuid |
 | 3. 创建对接 | 创建工具自动处理 | storage_component{enabled, bucket_name, ak, sk} | 创建工具确保桶存在（已有复用、缺失新建）并回填最终桶名；凭据必须持久 AK/SK |
 | 4. 变更轮换 | `update_supabase_storage` | 请求文件别名 | 首次或换 AK 给全（桶名+AK+SK）；AK 未变换桶名可只带原 AK 省 SK；禁用三字段全空 |
@@ -18,7 +18,7 @@
 `discover_supabase_storage(app_name)`（READ，附 OBS 读测试与凭证检测）：
 
 - **复用已有桶**：优先私有桶；公共桶标注匿名公开风险，尽量不用，无可选转新建。
-- **新建专用桶**（推荐、默认）：输出新桶完整参数规格。
+- **新建专用桶**（桶方案默认）：输出新桶完整参数规格。
 
 ## 新建桶
 

@@ -2,13 +2,13 @@
 
 > 何时读：路由表命中"公网访问/EIP/HTTPS"意图时读本手册。字段级秘密契约见 [本地请求与字段契约](local-requests.md)。
 
-**触发**：应用已创建但 `public_ip` 为空（用户访问不了），或用户要求开通/变更公网访问、开启 HTTPS。刚创建的应用没有公网地址——购买 EIP、绑定、同步 `api_external_url`、探活全部完成才算公网可访问。`create_supabase_eip`/`bind_supabase_eip`/`purchase_supabase_ssl_cert` 为 DANGEROUS 级，`change_supabase_eip`/`change_supabase_ssl`/`update_supabase_auth_config` 为 WRITE 级，风险以运行时声明为准（[工具全表](tool-catalog.md)）。
+**触发**：应用已创建但 `public_ip` 为空（用户访问不了），或创建流选择"等待期内提前购 EIP"（购买可先于应用，绑定须应用就绪后），或用户要求开通/变更公网访问、开启 HTTPS。刚创建的应用没有公网地址——购买 EIP、绑定、同步 `api_external_url`、探活全部完成才算公网可访问。`create_supabase_eip`/`bind_supabase_eip`/`purchase_supabase_ssl_cert` 为 DANGEROUS 级，`change_supabase_eip`/`change_supabase_ssl`/`update_supabase_auth_config` 为 WRITE 级，风险以运行时声明为准（[工具全表](tool-catalog.md)）。
 
 ## 操作表
 
 | 步骤 | 工具 | 关键参数 | 校验点 |
 |---|---|---|---|
-| 1. 购买 | `create_supabase_eip` | prefer_idle=true、billing_method=<bandwidth/traffic 用户按场景选>、bandwidth_size_mbps=<用户决策：bandwidth 5-1000 计费尺寸 / traffic 5-300 峰值限速> | 空闲优先：列出未绑定 EIP 供用户选定（选定后直接用于绑定、不新建）；无空闲按需新建（**计费方式与大小先问用户并展示收费标准再执行**——bandwidth 带宽费=峰值×时长不限流量[官方示例 6Mbps≈0.565 元/小时]、traffic 流量费按出云 GB[官方示例 0.64 元/GB，单 EIP 峰值上限 300Mbps]，另含 IP 保有费[未绑定时官方示例 0.02 元/小时]；全动态 BGP+独享+自动添加 USAGE_FOR 标签）；计费细节与提交保护见下节 |
+| 1. 购买 | `create_supabase_eip` | prefer_idle=true、billing_method=<bandwidth/traffic 用户按场景选>、bandwidth_size_mbps=<用户决策：bandwidth 5-1000 计费尺寸 / traffic 5-300 峰值限速> | 空闲优先：列出未绑定 EIP 供用户选定（选定后直接用于绑定、不新建）；无空闲按需新建（**计费方式与大小先问用户并展示收费标准再执行**——bandwidth 带宽费=峰值×时长不限流量[官方示例 6Mbps≈0.565 元/小时]、traffic 流量费按出云 GB[官方示例 0.64 元/GB，单 EIP 峰值上限 300Mbps]，另含 IP 保有费[未绑定时官方示例 0.02 元/小时]；全动态 BGP+独享+自动添加 USAGE_FOR 标签）；时序口径：购买可先于应用（创建等待期内即可购买），绑定须应用就绪后；计费细节与提交保护见下节 |
 | 2. 绑定 | `bind_supabase_eip` | instance_id、public_ip_id、public_ip | 三重校验全过：in32 结尾应用 ID（in32：RDS Supabase 应用 ID 的固定结尾形态——应用 ID 以字符 `in32` 结尾，用于区别普通实例 ID）且真实存在（应用详情接口核对）、UUID 规范、IPv4 合法；仅未绑定应用的首次绑定，经应用级 public-eip 接口 |
 | 3. 同步 URL | `update_supabase_auth_config` | 请求文件别名只含 api_external_url | 拼装的公网访问地址；预览→确认→查任务→回查 |
 | 4. 探活 | 本地 curl | 访问地址 | 任何状态码都算网络可达；不通查安全组规则与 EIP（放行口径见下） |
