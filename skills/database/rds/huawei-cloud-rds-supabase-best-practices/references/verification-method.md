@@ -52,7 +52,7 @@ python3 skills/devtools/common/huawei-cloud-skill-creator/scripts/yaml-check-fro
 |---|---|---|
 | V3.1 | 设计高频写入表 | 主键选型遵循 query/schema 规则；列类型 text/timestamptz/numeric（schema-design.md） |
 | V3.2 | 优化慢关联查询 | 先查 query-performance.md / monitoring-diagnostics.md，产出条件索引而非裸建议 |
-| V3.3 | 写多租户 RLS | 身份判定用 `current_setting('request.jwt.claims', true)` 且包 `(select ...)`（rds-deployment.md），而非 `auth.uid()` |
+| V3.3 | 写多租户 RLS | 身份判定优先 `auth.uid()` 且包 `(select ...)`（rds-deployment.md）；存量缺 helper 的实例走 claims 回退或 bootstrap；psql/MCP 直连下 `auth.uid()` 为 NULL 属预期（GUC 仅 PostgREST 设置） |
 | V3.4 | 深分页任务 | 产出 keyset 分页（data-access-patterns.md），而非 OFFSET |
 | V3.5 | 参数调整任务 | 指引走 RDS 参数模板通道（rds-deployment.md），而非 `ALTER SYSTEM` |
 

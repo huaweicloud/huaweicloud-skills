@@ -4,38 +4,41 @@ Category prefix `rds-` · impact **CRITICAL** · 4 rules.
 
 Load this file when a task or symptom matches any rule below (see the routing index in SKILL.md). Rules appear in priority order; each keeps its impact metadata, its Incorrect/Correct contrast, and its source citation.
 
-## Use request.jwt.claims for RLS Identity on PostgREST Tables
+## Use auth.uid() for RLS Identity on PostgREST Tables
 
-> Impact: **CRITICAL** · Working tenant isolation; the standard auth.uid() helper does not exist on this deployment · Tags: rls, jwt, postgrest, identity, row-level-security
+> Impact: **CRITICAL** · Working tenant isolation with the platform helper set; the claims GUC remains the underlying mechanism · Tags: rls, auth, jwt, postgrest, identity, row-level-security
 
-The auth schema on this deployment contains the GoTrue tables but no helper functions — `auth.uid()` does not exist. PostgREST injects the verified JWT payload as the `request.jwt.claims` setting; the `sub` claim holds the calling user's UUID.
+The deployment ships the Supabase auth helper set — `auth.uid()` and siblings — as stable wrappers over the `request.jwt.claims` GUC that PostgREST injects. Use `auth.uid()` as the identity predicate; SQL written for the standard Supabase stack (documentation, examples, existing policies) works unchanged.
 
-**Incorrect (helper that does not exist here):**
+**Incorrect (unwrapped predicate, evaluated per row):**
 
 ```sql
--- Standard-stack pattern; fails on this deployment
+-- auth.uid() exists, but this form re-evaluates it for every row scanned
 create policy orders_policy on orders
   for select
   to authenticated
-  using (user_id = auth.uid());  -- ERROR: function auth.uid() does not exist
+  using (user_id = auth.uid());  -- parsed per row on large tables
 ```
 
-**Correct (read identity from the JWT claims PostgREST injects):**
+**Correct (InitPlan wrapper, evaluated once per statement):**
 
 ```sql
 create policy orders_policy on orders
   for select
   to authenticated
-  using (user_id = current_setting('request.jwt.claims', true)::jsonb ->> 'sub');
+  using ((select auth.uid()) = user_id);
+```
 
--- Wrap in (select ...) so the claim is parsed once per statement, not per row
+Fallback for legacy instances where the helper set is missing (verify with `select auth.uid();`): either bootstrap it once — see the identity-helper bootstrap rule later in this file — or read the claim directly, still wrapped:
+
+```sql
 create policy orders_policy on orders
   for select
   to authenticated
   using ((select current_setting('request.jwt.claims', true)::jsonb ->> 'sub') = user_id);
 ```
 
-Alternatively, deploy `auth.uid()`-equivalent helper functions once as a platform bootstrap, after which standard-stack SQL patterns work unchanged — see the auth-helpers bootstrap rule later in this file.
+Debugging: `auth.uid()` returns NULL when called outside PostgREST (psql, MCP `execute_sql` direct sessions) because the claims GUC is only set by the PostgREST layer. Test identity predicates through the API channel, or simulate a caller in psql with `set request.jwt.claims = '{"sub":"<uuid>"}';` before checking policies.
 
 Reference: [Row Security Policies](https://www.postgresql.org/docs/current/ddl-rowsecurity.html)
 
@@ -72,11 +75,11 @@ where name in ('max_connections', 'shared_preload_libraries');
 
 Reference: [Huawei Cloud RDS Documentation](https://support.huaweicloud.com/rds/index.html)
 
-## Deploy Identity Helper Functions as a Platform Bootstrap
+## Verify and Repair the Identity Helper Set
 
-> Impact: **HIGH** · auth.uid()-style helpers make standard-stack SQL patterns work unchanged; one policy-parsing pattern instead of many · Tags: rls, jwt, bootstrap, identity, helper
+> Impact: **HIGH** · auth.uid()-style helpers make standard-stack SQL patterns work unchanged; one policy-reading pattern instead of many · Tags: rls, jwt, bootstrap, identity, helper
 
-The standard Supabase initialization SQL (helper functions such as `auth.uid()`) was not applied on this deployment. Deploying minimal, equivalent helpers once makes SQL written for the standard stack — documentation, examples, existing policies — work unchanged, and keeps every policy reading identity the same way.
+Current platform releases ship the identity helper set (`auth.uid()` and siblings), but legacy instances — created before the helper release, or restored from dumps that skipped the auth helper SQL — may lack it. Verify first, repair only when missing: `select auth.uid();` returning `ERROR: function auth.uid() does not exist` (instead of a value or NULL) means the set is absent. Deploying minimal, equivalent helpers once makes SQL written for the standard stack work unchanged, and keeps every policy reading identity the same way.
 
 **Incorrect (every policy re-parses the claims inline):**
 
@@ -93,7 +96,7 @@ create policy invoices_policy on invoices
   using (user_id = current_setting('request.jwt.claims', true)::jsonb ->> 'sub');
 ```
 
-**Correct (one-time bootstrap, then one call site per policy):**
+**Correct (one-time repair, then one call site per policy):**
 
 ```sql
 -- One-time bootstrap: minimal helper, narrow grants
@@ -115,7 +118,7 @@ create policy orders_policy on orders
   using ((select auth.uid()) = user_id);
 ```
 
-If the current role cannot create functions in the `auth` schema, use a dedicated schema (for example `app`) and adjust call sites accordingly. Keep the `(select ...)` InitPlan wrapper in policies — see `security-rls-performance`.
+If the current role cannot create functions in the `auth` schema, use a dedicated schema (for example `app`) and adjust call sites accordingly. Keep the `(select ...)` InitPlan wrapper in policies — see the Optimize RLS Policies rule in `security-rls.md`.
 
 Reference: [Row Security Policies](https://www.postgresql.org/docs/current/ddl-rowsecurity.html)
 

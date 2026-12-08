@@ -3,7 +3,7 @@ name: huawei-cloud-rds-supabase-best-practices
 description: |
   Postgres best-practice rule library (35 rules, Incorrect/Correct SQL + quantified impact) for the Supabase stack on Huawei Cloud RDS. Pure knowledge — no MCP, no CLI, no credentials.
   Use when writing or changing anything stored in this database: tables, column types, indexes, RLS policies, triggers, functions, primary keys, UUIDs, bulk loads, migrations — even single-column changes and single queries. Use when diagnosing slow queries, high CPU, timeouts, EXPLAIN plans, connection exhaustion, lock waits, deadlocks, bloat, N+1, OFFSET deep pagination, upsert races, JSONB or full-text search.
-  Deployment-specific: request.jwt.claims identity (no auth.uid()), RDS parameter templates (no ALTER SYSTEM), PostgREST exposure, pg_cron jobs.
+  Deployment-specific: auth.uid() RLS identity (claims fallback), RDS parameter templates (no ALTER SYSTEM), PostgREST exposure, pg_cron jobs.
   Not for: MCP server setup, instance operations, cloud provisioning.
   Triggers include: postgres schema design, create table column types, rls policy, index optimization, slow query explain analyze, connection pooling, lock wait bloat, uuid primary key, tenant isolation.
 license: MIT
@@ -44,9 +44,9 @@ Counter-intuitive facts about this deployment — check these before blaming the
 
 | Symptom / trap | Fact | Rule |
 |---|---|---|
-| function auth.uid() does not exist | GoTrue tables exist but helper functions do not; identity comes from request.jwt.claims | [rds-deployment.md](references/rds-deployment.md) — JWT claims RLS |
+| auth.uid() returns NULL via psql or MCP direct sessions | The request.jwt.claims GUC is set only by PostgREST; test through the API channel or set the GUC manually in psql | [rds-deployment.md](references/rds-deployment.md) — RLS identity |
 | ALTER SYSTEM denied | Parameters go through the RDS parameter-template channel, not in-database ALTER | [rds-deployment.md](references/rds-deployment.md) — parameter template |
-| Standard-stack auth SQL fails | Deploy auth.uid()-equivalent helpers once as platform bootstrap | [rds-deployment.md](references/rds-deployment.md) — auth helpers |
+| Legacy instance missing the identity helper set | Verify and repair with the identity-helper bootstrap | [rds-deployment.md](references/rds-deployment.md) — auth helpers |
 | Scheduled job expectations | Jobs run via pg_cron with timezone traps | [rds-deployment.md](references/rds-deployment.md) — scheduled jobs |
 
 ## Prerequisites
@@ -98,9 +98,9 @@ Counter-intuitive facts about this deployment — check these before blaming the
 | Stale statistics; plan drift | monitoring-diagnostics.md · VACUUM and ANALYZE |
 | Slow LIKE '%x%'; search that needs ranking | advanced-features.md · Full-Text Search |
 | Slow JSONB containment queries | advanced-features.md · JSONB Indexing |
-| RLS identity (auth.uid() missing) | rds-deployment.md · JWT Claims RLS |
+| RLS identity predicates (auth.uid() NULL or missing helper) | rds-deployment.md · RLS Identity |
 | ALTER SYSTEM permission denied | rds-deployment.md · Parameter Template |
-| Deploying auth.uid()-equivalent helpers | rds-deployment.md · Auth Helpers |
+| Verifying or repairing the identity helper set | rds-deployment.md · Auth Helpers |
 | Scheduled jobs; cron; timezone traps | rds-deployment.md · Scheduled Jobs |
 
 ## Core Commands

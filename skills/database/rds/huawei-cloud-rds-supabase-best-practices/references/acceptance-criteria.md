@@ -24,7 +24,7 @@
 - [ ] 正文章节顺序遵循规范 11 节（概述/边界/Gotchas/前置条件/工作流/核心命令/参数确认/输出格式/验证/最佳实践/参考文档/注意事项）
 - [ ] 9 个分类文件：`# 分类标题` 开头与文件名语义一致；每条规则为 `## 规则标题` 小节，带 Impact 元数据行、Incorrect/Correct 对照、量化收益、出处引用
 - [ ] 35 条规则数恒定（5/4/3/6/4/4/3/2/4），规则内容与上游 supabase/agent-skills 适配版逐字一致
-- [ ] 部署 Gotchas 集中在 SKILL.md 靠前位置（auth.uid() 缺失、ALTER SYSTEM 无权限等反直觉事实）
+- [ ] 部署 Gotchas 集中在 SKILL.md 靠前位置（auth.uid() NULL 陷阱、ALTER SYSTEM 无权限等反直觉事实）
 - [ ] description 遵循四原则：祈使句、意图优先、明确边界（含 Not for）、触发词英文覆盖且无中英重复
 
 ## 4. 安全验收（MUST，一票否决）

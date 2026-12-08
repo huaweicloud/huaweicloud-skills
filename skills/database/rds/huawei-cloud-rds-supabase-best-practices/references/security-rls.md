@@ -39,15 +39,13 @@ set app.current_user_id = '123';
 select * from orders;  -- Only returns orders for user 123
 ```
 
-Policy for the authenticated role on PostgREST-exposed tables (this deployment has
-no `auth.uid()` helper; PostgREST injects the verified JWT payload as the
-`request.jwt.claims` setting, and the `sub` claim holds the user UUID):
+Policy for the authenticated role on PostgREST-exposed tables (the deployment provides the `auth.uid()` helper, a stable wrapper over the `request.jwt.claims` GUC that PostgREST injects):
 
 ```sql
 create policy orders_user_policy on orders
   for all
   to authenticated
-  using (user_id = current_setting('request.jwt.claims', true)::jsonb ->> 'sub');
+  using (user_id = (select auth.uid()));
 ```
 
 Reference: [Row Security Policies](https://www.postgresql.org/docs/current/ddl-rowsecurity.html)
@@ -62,23 +60,23 @@ Poorly written RLS policies can cause severe performance issues. Use subqueries 
 
 ```sql
 create policy orders_policy on orders
-  using (current_setting('request.jwt.claims', true)::jsonb ->> 'sub' = user_id);  -- claims parsed per row!
+  using (auth.uid() = user_id);  -- auth.uid() (or any identity expression) evaluated per row!
 
--- With 1M rows, the claims setting is parsed 1M times
+-- With 1M rows, the identity expression is evaluated 1M times
 ```
 
 **Correct (wrap functions in SELECT):**
 
 ```sql
 create policy orders_policy on orders
-  using ((select current_setting('request.jwt.claims', true)::jsonb ->> 'sub') = user_id);  -- Parsed once, cached
+  using ((select auth.uid()) = user_id);  -- Evaluated once per statement, cached
 
 -- 100x+ faster on large tables
 ```
 
 Use security definer functions for complex checks:
 
-`SECURITY DEFINER` functions run with the creator's privileges and bypass RLS on any tables they touch — which is what makes them useful for internal lookups, but also what makes them dangerous if misused. Always include an explicit caller-identity check (the `sub` claim from `request.jwt.claims`) inside the function body, keep them in a schema not listed in PostgREST's `db-schemas`, and revoke `EXECUTE` from any role that shouldn't call them directly.
+`SECURITY DEFINER` functions run with the creator's privileges and bypass RLS on any tables they touch — which is what makes them useful for internal lookups, but also what makes them dangerous if misused. Always include an explicit caller-identity check (`auth.uid()`) inside the function body, keep them in a schema not listed in PostgREST's `db-schemas`, and revoke `EXECUTE` from any role that shouldn't call them directly.
 
 ```sql
 -- Create helper function in a private schema
@@ -91,7 +89,7 @@ as $$
   select exists (
     select 1 from public.team_members
     -- always check the calling user's identity inside the function
-    where team_id = $1 and user_id = (select current_setting('request.jwt.claims', true)::jsonb ->> 'sub')
+    where team_id = $1 and user_id = (select auth.uid())
   );
 $$;
 
