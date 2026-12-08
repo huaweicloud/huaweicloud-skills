@@ -23,7 +23,7 @@
 
 ## 包周期订单查询、付款与取消
 
-1. 使用 `create_instance` 返回的准确 `order_id` 调用 `get_order`，按 marker 读取后续明细。
+1. 使用创建或变更返回的准确 `order_id` 调用 `get_order`，按 marker 读取后续明细。
    保留金额、币种、度量单位和状态；优惠后金额不包含券、卡抵扣，不自行改写为最终支付金额。
 2. 用户选择付款时，展示准确订单号、配置、总额、币种和计费周期。取得明确授权后调用
    `pay_order(order_id, expected_amount="十进制金额", currency="订单币种", confirm=true)`。
@@ -84,10 +84,44 @@
    本次收到的全部窗口内数据。范围超限时拆批、增大 period 或缩短时间，不自动省略历史窗口。
 4. CES 查询复用现有凭证，另需 `ces:metrics:list` 和 `ces:metricData:list` 权限。
 
+## 变更已有实例的部署形态
+
+先用 `get_instance` 核对区域、实例 ID、状态、部署类型、节点及角色、内核版本和计费方式。副本数
+不足以区分一主两备和一主一备一日志。如果实例详情缺少判定所需的信息，先从实例控制台核实。
+工具返回当前已是目标形态时，直接报告当前状态。
+
+| 当前形态 → 目标形态 | MCP 的 `operation` | `request.body` 和适用条件 |
+|---|---|---|
+| 集中式单副本 → 一主两备或一主一备一日志 | `change_deployment_solution` | `solution` 分别填 `triset` 或 `logger`。`availability_zone` 为以英文逗号分隔的部署可用区编码。`master_az` 省略时沿用当前主可用区。目标为 `logger` 时必须传 `logger_az`。实例须正常、按需计费、内核为 V2.0-8.0 及以上。 |
+| 分布式独立部署一主两备 → 一主一备一日志 | `switch_logger_replica` | `availability_zone` 为选中的日志节点可用区编码。要求内核为 V2.0-3.200.0 及以上，且每个分片为一主两备。 |
+| 分布式独立部署一主一备一日志 → 一主两备 | `switch_replica` | `request.instance_id` 必填。按需实例的 `request.body` 为 `{}`，包周期实例的 `request.body` 为 `{"is_auto_pay": false}`。 |
+
+1. 用 `describe_openapi_operation(operation)` 核对 `request_schema`，确认 `reviewed` 和
+   `direct_invoke_supported` 均为 `true`。形态变更只使用表中匹配的一项。遇到集中式与分布式互转、
+   基础版与企业版互转、混合与独立部署互转或集中式降回单副本，说明该原地变更路径不可用。
+2. 先用只读工具预检。集中式变更以该实例控制台的候选部署 AZ 为准。创建选型工具返回的区域可售
+   AZ 仅供参考。分布式切换到日志节点时，可用该实例控制台核对日志节点候选 AZ。若用户已授权使用
+   可写 MCP 连接，也可在单独确认查询后调用 `switch_logger_replica_availability_zones`。
+   此接口为只读 GET，MCP 0.1.1 将其归为 `DANGEROUS`，通过 `invoke_dangerous_openapi` 传入
+   `request.instance_id` 和 `confirm=true`，候选见响应的 `availability_zone_infos` 字段。
+   当前 MCP 连接为只读时，保留 `HUAWEICLOUD_MCP_READ_ONLY=true`，在控制台查询候选 AZ。
+   候选无法核实时停在计划阶段。
+3. 展示准确的实例、当前和目标形态、可用区、计费影响、业务影响、维护窗口和验证计划。集中式升多
+   副本会中断业务，完成后触发自动备份，且无法原地降级回单副本。分布式切换到日志节点期间暂停
+   PITR，结束后自动全备。金额无法核实时标明未取得权威报价。
+   正式提交前，取得用户对变更方案及使用目标区域和项目的可写 MCP 连接的明确授权。只有只读连接
+   时停在计划阶段，等待用户配置或选择授权的可写连接。切到可写连接后重新核对目标实例和状态，
+   确认与计划一致后调用 `invoke_dangerous_openapi`，传入 `operation`、`request.instance_id`、
+   按 schema 构造的 `request.body` 和 `confirm=true`。目标或关键参数变化时重新取得确认。
+4. 返回 `order_id` 时先用 `get_order` 核对状态和金额，待付款时遵循上文的订单付款流程并另取授权。
+   返回 `job_id` 时用 `wait_job` 跟踪同一任务，超时后继续查询同一 ID。再次用 `get_instance`
+   核对目标形态、实例及节点状态。适用时用 `list_backups` 核对自动备份。若实例仍在自动备份，
+   继续查询，实例恢复正常前暂停后续写操作。提交结果不明确时先查实例、任务或订单，避免重复变更。
+
 ## 主备切换与容灾
 
-本 Skill 只用 `get_instance` 查询实例拓扑。若用户要求主备切换或容灾变更，说明当前能力
-边界并停止执行；可提示用户在华为云控制台或经授权的运维工具中处理。
+本 Skill 可用 `get_instance` 查询实例拓扑。收到主备倒换或容灾变更请求时，说明能力边界并停止
+执行。通用 OpenAPI 工具同样受此限制。此类变更由用户在华为云控制台或经授权的运维工具中处理。
 
 ## 删除或其他危险操作
 

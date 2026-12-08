@@ -5,6 +5,35 @@
 兼容的 MCP Server 当前至少暴露 23 个场景工具。以下参数仅列出
 Agent 编排时最需要的部分；实际版本、工具数量和调用参数以 MCP 运行时返回为准。
 
+## 找不到专用工具时
+
+1. 从客户端可见的 `huaweicloud-gaussdb` 工具清单（`tools/list`）确认能否用专用工具完成请求。
+   按现有场景流程保留专用工具的校验。专用工具因权限、只读模式或护栏拒绝时，按原错误处理。
+2. 对属于 GaussDB 控制面的任务，调用 `list_openapi_operations(query=...)` 查目录。可用简短中文、
+   英文或方法名片段，例如 `EIP`、`tag`、`error_log`。只查读接口时可加 `risk="READ"`，并用返回的
+   `marker` 翻页。初次没命中时可换一个关键词；目录或工具未暴露时说明当前 MCP 的可见范围。
+3. 用返回的准确 `operation` 调用 `describe_openapi_operation`，核对 `risk`、`reviewed`、
+   `direct_invoke_supported`、`dedicated_tool` 和 `request_schema`。若指定 `dedicated_tool`，走该工具；
+   若接口未评审、不可直接调用或语义不明确，停在说明阶段。以目录的风险等级为准，GET 也可能映射到
+   高危入口。
+4. `reviewed=true`、`direct_invoke_supported=true` 且 `risk="READ"` 时，用
+   `invoke_read_openapi(operation=..., request={...})` 执行查询。按 `request_schema` 放置路径、查询和
+   `body` 字段，实例 ID 等参数来自当前请求或实时查询。目录匹配表示当前 SDK 有该方法，区域、版本和
+   IAM 是否允许仍由云端判断。
+5. 对 `WRITE` 或 `DANGEROUS`，可以用目录和 schema 给出接口、参数及影响。执行只走 Skill 已写明的
+   对应流程，例如[部署形态变更](operation-workflows.md#变更已有实例的部署形态)，并保留用户确认、
+   任务跟踪和结果核验。`confirm=false` 可能提交写操作，预览仅展示计划和参数。数据库 SQL、DRS、
+   主备倒换和容灾维持 Skill 的范围限制。
+
+常用查询可从目录中查找以下操作。
+
+| 想查询什么 | 当前 MCP `operation` | 要点 |
+|---|---|---|
+| 实例已绑定的 EIP | `list_binded_eips` | 传 `instance_id`；申请、查找未绑定 EIP 属于 VPC/EIP 服务 |
+| 实例标签 | `list_instance_tags` | 传 `instance_id` |
+| 实例错误日志 | `list_instance_error_logs` | 传 `instance_id`、`start_time`、`end_time`；摘要避免回显敏感日志内容 |
+| 日期内可恢复的时间 | `list_restore_times` | 传 `instance_id`、`date`；按 schema 的日期格式查询 |
+
 ## 实例与创建
 
 | 工具 | 关键参数 | 关键约束 |

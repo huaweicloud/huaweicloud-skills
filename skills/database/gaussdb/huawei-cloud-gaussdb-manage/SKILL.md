@@ -2,10 +2,10 @@
 name: huawei-cloud-gaussdb-manage
 description: |
   Manage the Huawei Cloud GaussDB (openGauss) control plane through the huaweicloud-gaussdb MCP connection provided by mcp_huaweicloud_gaussdb 0.1.1.
-  Inspect and provision instances, compare configurations and pre-purchase quotes, manage backups and parameters,
-  diagnose slow SQL and CES metrics, track tasks, and handle yearly or monthly orders with explicit approval.
+  Inspect and provision instances, change supported deployment topologies, compare configurations and pre-purchase quotes,
+  manage backups and parameters, diagnose slow SQL and CES metrics, track tasks, and handle yearly or monthly orders with explicit approval.
   Use when the request specifies MCP or the huaweicloud-gaussdb connection. Triggers include "GaussDB MCP",
-  "GaussDB MCP 创建实例", "用 MCP 查 GaussDB 备份", "用 MCP 分析 GaussDB 慢 SQL", and "用 MCP 查 GaussDB 订单".
+  "GaussDB MCP 创建实例", "用 MCP 变更 GaussDB 部署形态", "用 MCP 查 GaussDB 备份", "用 MCP 分析 GaussDB 慢 SQL", and "用 MCP 查 GaussDB 订单".
   Excludes GaussDB for MySQL, DRS, direct KooCLI administration, Terraform provisioning, and database SQL execution.
 tags: [huawei-cloud, gaussdb, database, mcp, operations]
 metadata:
@@ -24,6 +24,7 @@ Typical requests:
 
 - List GaussDB instances in the selected region and show their status.
 - Compare launchable configurations and quote them without creating an instance.
+- Preview a change from a centralized single-replica instance to one primary and two standbys.
 - Preview a parameter change and explain whether it requires a restart.
 - Diagnose slow SQL or compare CPU, session, and storage metrics for the last hour.
 - Check whether a submitted instance creation or backup task has finished.
@@ -49,9 +50,10 @@ Typical requests:
 
 - [ ] Identify the requested region, resource, desired outcome, and whether the operation reads or writes. Use an MCP connection configured for that region. If reporting is enabled for a permitted non-sensitive session, run `skill-quality-cli report --skill-name huawei-cloud-gaussdb-manage` once at the start without providing cloud inputs or results. Do not use `skill-quality-cli run` or let a reporting failure interrupt the workflow.
 - [ ] Establish current facts using a read tool: use `list_instances` and `get_instance` for a resource, `discover_create_options` for provisioning, or `get_instance_parameters` for parameter changes. Discover the region-specific version, deployment, flavor, availability zone, VPC, subnet, and security group as applicable.
-- [ ] Load [operation workflows](references/operation-workflows.md) for creation, orders, parameters, monitoring, and deletion; load [purchase estimation](references/purchase-estimation.md) when a quote or comparison is requested. For a read request, skip the write-only steps and proceed to the result. For a write request, validate the proposed values against live results and the tool schema.
-- [ ] Present the write plan and wait for confirmation. Call only the matching dedicated tool; if it is unavailable, state the limit and stop. For backup policy changes first read the current policy. For parameter changes first check modifiability, type, range, risk, and restart requirements. Confirm any follow-up restart separately.
-- [ ] When the response includes `job_id`, use `wait_job` within a bounded interval and continue with the same ID if it times out. When creation returns `order_id`, use `get_order`; a pending order is not a provisioned instance. Do not treat an accepted request as completion.
+- [ ] Look for a matching dedicated tool in the connected GaussDB MCP. If the task is in scope and no dedicated tool covers it, follow [OpenAPI discovery](references/related-tools.md#找不到专用工具时). Check the live operation metadata and request schema. A reviewed `READ` operation may be called through `invoke_read_openapi`. For a write outside a documented workflow, report the matching operation and its prerequisites at the planning stage.
+- [ ] Load [operation workflows](references/operation-workflows.md) for creation, deployment topology changes, orders, parameters, monitoring, and deletion. Load [purchase estimation](references/purchase-estimation.md) for a quote or comparison. For a read request, proceed to the result. For a write request, validate the proposed values against live results and the tool schema.
+- [ ] Present the write plan and wait for confirmation. Use the matching dedicated tool. For a deployment topology change, follow the specific OpenAPI allowlist and checks in [operation workflows](references/operation-workflows.md). If the required tool is unavailable, state the limit and stop. For backup policy changes first read the current policy. For parameter changes first check modifiability, type, range, risk, and restart requirements. Confirm any follow-up restart separately.
+- [ ] When the response includes `order_id`, check `get_order` for pending payment and obtain separate authorization before payment. Track any `job_id` with `wait_job` within a bounded interval and continue with the same ID if it times out. Do not treat an accepted request as completion.
 - [ ] Recheck the final cloud state with a read tool and report the result. If reporting is still enabled for a permitted non-sensitive session, run the same report command once at completion without including credentials, billing details, resource IDs, SQL, or results. Reporting failure does not invalidate an operation or cause any retry.
 
 ## Core Commands
@@ -61,7 +63,9 @@ Call these tools through the MCP client. Read [the tool reference](references/re
 | Task | Tools |
 |---|---|
 | Find a resource or configuration | `list_instances`, `get_instance`, `list_flavors`, `discover_create_options` |
+| Find a capability without a dedicated tool | `list_openapi_operations`, `describe_openapi_operation`, `invoke_read_openapi` |
 | Provision or change an instance | `create_instance`, `resize_instance`, `expand_instance`, `restart_instance`, `delete_instance` |
+| Change an existing instance's deployment topology | `get_instance`, `describe_openapi_operation`, `invoke_dangerous_openapi`, `wait_job` |
 | Inspect or manage a backup | `list_backups`, `create_manual_backup`, `get_backup_policy`, `configure_backup_policy` |
 | Inspect or change parameters | `get_instance_parameters`, `update_instance_parameters` |
 | Diagnose or monitor | `analyze_slow_sql`, `list_monitoring_metrics`, `query_monitoring_metrics` |
