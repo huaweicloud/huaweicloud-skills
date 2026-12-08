@@ -41,7 +41,7 @@ Typical use cases:
 
 Platform-specific constraints. Verify these before assuming a client-side defect:
 
-- `auth.uid()` is not available. It is a Supabase cloud function that is not included in this platform; use `request.jwt.claims` for identity predicates.
+- `auth.uid()` is available and is the preferred identity predicate in RLS policies (`user_id = auth.uid()`). For authorization claims beyond the user ID, read custom claims from the JWT directly: `request.jwt.claims -> 'app_metadata' ->> 'tenant_id'`; the platform does not ship `auth.jwt()`/`auth.role()` helpers.
 - Edge Functions are not available. Server-side compute and webhook handling use Huawei Cloud FunctionGraph; in-database transformations use PostgreSQL RPC.
 - `ALTER SYSTEM` is not permitted. Instance parameters (pg_stat_statements, pg_cron) are enabled through the RDS parameter template.
 - `public.migrations` is managed by the release process. Never read from or write to it, and never create an imitation of `supabase_migrations`. A structured migration system will be provided in a later MCP release.
@@ -75,7 +75,7 @@ RLS and privileged code (general rules: PostgreSQL row-level security documentat
 
 - Views bypass RLS by default. On PostgreSQL 17, create every view with `security_invoker = true`.
 - UPDATE depends on the SELECT policy: without a SELECT policy, an update silently affects zero rows.
-- Specify policy target roles with the `TO` clause. `TO authenticated` alone verifies identity but grants no row access (BOLA/IDOR); always add an ownership predicate based on `request.jwt.claims` (`auth.uid()` is not available on this platform).
+- Specify policy target roles with the `TO` clause. `TO authenticated` alone verifies identity but grants no row access (BOLA/IDOR); always add an ownership predicate (`user_id = auth.uid()`; for custom authorization claims use `request.jwt.claims -> 'app_metadata' ->> '<claim>'`).
 - UPDATE policies must include both `USING` and `WITH CHECK`; otherwise users can reassign rows to other users.
 - `security definer` functions run with their creator's privileges and bypass RLS on the tables they access. Never use them to work around permission errors; prefer `security invoker`.
 - A `security definer` function in schema `public` is callable by every role by default, because PostgreSQL grants EXECUTE on new functions to PUBLIC. If such a function is required, place it in an unexposed schema, verify the caller's identity inside the function body, revoke EXECUTE, and then run MCP `get_advisors` (type=security).
@@ -183,4 +183,4 @@ Every fix or change must be followed by a verification query. A change is comple
 ## Notes
 
 - Known limitations: the Storage object backend is not yet available (bucket configuration only); a structured migration system will be provided in a later MCP release, and the five-step manual procedure applies until then.
-- Differences from Supabase cloud: `auth.uid()` is unavailable, Edge Functions are not provided, and the Dashboard does not apply. When reading supabase.com documentation, ignore cloud-specific and Dashboard-specific instructions.
+- Differences from Supabase cloud: Edge Functions are not provided and the Dashboard does not apply. RLS identity helpers such as `auth.uid()` follow the standard-stack behavior, so supabase.com RLS examples apply directly; when reading its documentation, ignore only the cloud-specific and Dashboard-specific instructions.

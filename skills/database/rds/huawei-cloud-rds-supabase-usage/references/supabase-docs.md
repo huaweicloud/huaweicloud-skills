@@ -14,7 +14,7 @@
 
 ## RLS 通用规则
 
-行级安全通用语义查阅 PostgreSQL 官方文档：`https://www.postgresql.org/docs/current/ddl-rowsecurity.html`。本平台差异见 SKILL.md：无 `auth.uid()`，使用 `request.jwt.claims`。
+行级安全通用语义查阅 PostgreSQL 官方文档：`https://www.postgresql.org/docs/current/ddl-rowsecurity.html`。RLS 身份谓词可直接采用 supabase.com 文档的 `auth.uid()` 写法；读取自定义授权 claims（如 `app_metadata`）时用 `request.jwt.claims`。本平台差异见 SKILL.md。
 
 ## 版权与出处
 

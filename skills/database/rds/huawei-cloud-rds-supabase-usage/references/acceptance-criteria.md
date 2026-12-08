@@ -14,7 +14,7 @@
 ## 内容验收
 
 - [ ] 概述含架构文字说明（Kong / PostgREST / GoTrue / Storage / Realtime 分层）与典型用例 ≥ 3 个
-- [ ] 平台约束完整：无 `auth.uid()`、无 Edge Functions、无 `ALTER SYSTEM`、`public.migrations` 禁止读写、PostgreSQL 17 `security_invoker`、Kong 约 60 秒超时、`execute_sql` 整批单事务
+- [ ] 平台约束完整：RLS 身份谓词使用 `auth.uid()`（自定义授权 claims 用 `request.jwt.claims`）、无 Edge Functions、无 `ALTER SYSTEM`、`public.migrations` 禁止读写、PostgreSQL 17 `security_invoker`、Kong 约 60 秒超时、`execute_sql` 整批单事务
 - [ ] 症状路由表覆盖：42501、空结果、prepared statement 冲突、新表 403、慢查询、服务级错误
 - [ ] schema 五步流程（预检 / 审查 / 部署 / 授权暴露 / 查询确认）与硬性限制完整保留
 - [ ] 用户管理工具名与运行时注册表一致（`list_auth_users` 为复数，其余单数）
