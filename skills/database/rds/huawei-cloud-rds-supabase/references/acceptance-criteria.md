@@ -49,7 +49,7 @@ Should NOT trigger:
 - [ ] An idempotent init.sql deploys and passes the five-step verification in verification-method.md
 - [ ] `execute_sql` with `read_only=true` rejects a write statement at the database level
 - [ ] `HUAWEICLOUD_MCP_READ_ONLY=true` blocks `execute_sql` with the `MCP_READ_ONLY` envelope
-- [ ] Smoke test passes: `python3 scripts/smoke.py --skip-cloud -- uv --directory <rds-supabase-fullstack>/server/mcp_huaweicloud_rds_supabase run mcp-huaweicloud-rds-supabase` (preferred source; `uvx mcp-huaweicloud-rds-supabase@latest` once published)
+- [ ] Smoke test passes: `python3 scripts/smoke.py --skip-cloud -- uvx mcp-huaweicloud-rds-supabase`
 
 ## 4. Safety acceptance (release-blocking)
 

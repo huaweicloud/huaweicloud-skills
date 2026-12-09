@@ -29,11 +29,8 @@ With `HUAWEICLOUD_MCP_READ_ONLY=true`, calling any WRITE tool returns an `MCP_RE
 ## 5. Smoke test
 
 ```bash
-# Preferred source (per mcp-installation-guide.md source 1); keep the command on one line so naive executors do not truncate it:
-python3 scripts/smoke.py --skip-cloud -- uv --directory <rds-supabase-fullstack>/server/mcp_huaweicloud_rds_supabase run mcp-huaweicloud-rds-supabase
-
-# Once the package is published, the shorter form works:
-# python3 scripts/smoke.py --skip-cloud -- uvx mcp-huaweicloud-rds-supabase@latest
+# Published package (per mcp-installation-guide.md); keep the command on one line so naive executors do not truncate it:
+python3 scripts/smoke.py --skip-cloud -- uvx mcp-huaweicloud-rds-supabase
 ```
 
 Covers the MCP handshake, the registered tools in the expected order, and read-only interception (execute_sql blocked with `MCP_READ_ONLY`) — no live instance needed.

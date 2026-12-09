@@ -14,68 +14,39 @@
 
 ## 2. Run modes
 
-Installation sources, in order of preference; if one is unavailable, fall back to the next:
-
-| Preference | Source | Command |
-|---|---|---|
-| 1 (preferred) | Source, rds-supabase-fullstack repository | `uv --directory <rds-supabase-fullstack>/server/mcp_huaweicloud_rds_supabase run mcp-huaweicloud-rds-supabase` |
-| 2 | Source, huaweicloud-mcp repository (once the server is available there) | `uv --directory <huaweicloud-mcp>/server/mcp_huaweicloud_rds_supabase run mcp-huaweicloud-rds-supabase` |
-| 3 | Published package (once released) | `uvx mcp-huaweicloud-rds-supabase@latest` |
-
-Published-package probe (optional): before choosing a source, check whether the package has been released:
+The server is published on PyPI as `mcp-huaweicloud-rds-supabase`. Install and run the latest version with `uvx` — no local checkout, no version pinning:
 
 ```bash
-# prints "published" once the package is on the registry, "not published" until then
-curl -fsSI https://pypi.org/pypi/mcp-huaweicloud-rds-supabase/json >/dev/null \
-  && echo published || echo not published
-```
+# stdio (primary transport): fetches the latest published version and runs it
+uvx mcp-huaweicloud-rds-supabase
 
-- Probe reports `published` → source 3 becomes the most convenient option (no local checkout); pin a concrete version in production
-- Probe reports `not published` → install from source 1, or source 2 once the server is available there
-- The probe only shows that the name exists on the registry — it does not prove the publisher. Treat source 3 as available only after this project's official release announcement: the server receives the service-role key, so never point it at an unverified package.
-
-Deprecated package warning: PyPI hosts `mcp-server-huaweicloud-rds-supabase` (up to 0.4.5) — a deprecated historical generation published before the server was renamed. Do not install it for this skill: it is unmaintained, its entry point differs, and it reads `SUPABASE_URL` / `SUPABASE_ANON_KEY` / `SUPABASE_SERVICE_ROLE_KEY` instead of the `HUAWEICLOUD_MCP_*` variables used here.
-
-Full commands (run from any directory; each `<repo>` is that repository's checkout root):
-
-```bash
-# Source 1 (preferred): rds-supabase-fullstack repository
-git clone https://github.com/huaweicloud/rds-supabase-fullstack.git
-uv --directory <rds-supabase-fullstack>/server/mcp_huaweicloud_rds_supabase run mcp-huaweicloud-rds-supabase
-
-# Source 2: huaweicloud-mcp repository (once the server is available there)
-git clone https://github.com/huaweicloud/huaweicloud-mcp.git
-uv --directory <huaweicloud-mcp>/server/mcp_huaweicloud_rds_supabase run mcp-huaweicloud-rds-supabase
-
-# Source 3: published package (once released) — no local checkout needed
-uvx mcp-huaweicloud-rds-supabase@latest
-
-# Streamable HTTP (with any source): listens on MCP_SERVER_HOST:MCP_SERVER_PORT (default 0.0.0.0:8000), endpoint /mcp
+# Streamable HTTP: listens on MCP_SERVER_HOST:MCP_SERVER_PORT (default 0.0.0.0:8000), endpoint /mcp
 HUAWEICLOUD_MCP_RDS_SUPABASE_URL=http(s)://<rds_supabase_eip>:<rds_supabase_port> \
 HUAWEICLOUD_MCP_RDS_SUPABASE_ANON_KEY=<anon-key> \
 HUAWEICLOUD_MCP_RDS_SUPABASE_SERVICE_ROLE_KEY=<service-role-key> \
 MCP_SERVER_HOST=0.0.0.0 MCP_SERVER_PORT=8000 \
-uv --directory <repo>/server/mcp_huaweicloud_rds_supabase run mcp-huaweicloud-rds-supabase -t streamable-http
+uvx mcp-huaweicloud-rds-supabase -t streamable-http
 ```
 
-Optional persistent installation (installs the entry point as a plain command): `uv tool install <repo>/server/mcp_huaweicloud_rds_supabase` for local source, or `uv tool install mcp-huaweicloud-rds-supabase` once the package is published; re-run with `--reinstall` to update. It makes the entry point visible across projects; when strict project-level isolation is required, use the per-project `uv --directory` registration instead.
+Behind a corporate TLS-intercepting proxy, set `UV_SYSTEM_CERTS=1` so uv trusts the system certificate store.
 
-- ✅ Production: pin a concrete version — for the published package use `uvx mcp-huaweicloud-rds-supabase@<version>` instead of `@latest`; for source checkouts pin a commit (minimum validated upstream revision: `f93cde8d`, 35 tools — earlier revisions still probe `verify_jwt_secret` at startup)
-- ❌ Relying on `@latest` or a moving branch in production (silent upgrades change tool behavior)
+Optional persistent installation (installs the entry point as a plain command): `uv tool install mcp-huaweicloud-rds-supabase`; re-run with `--reinstall` to update to the latest release. It makes the entry point visible across projects; when strict project-level isolation is required, use the per-project client registration (Section 3) instead.
+
+Deprecated package warning: PyPI hosts `mcp-server-huaweicloud-rds-supabase` (up to 0.4.5) — a deprecated historical generation published before the server was renamed. Do not install it for this skill: it is unmaintained, its entry point differs, and it reads `SUPABASE_URL` / `SUPABASE_ANON_KEY` / `SUPABASE_SERVICE_ROLE_KEY` instead of the `HUAWEICLOUD_MCP_*` variables used here.
 
 The HTTP mode has no built-in authentication. Restrict it to trusted networks and front it with a TLS-terminating gateway with client authentication before any remote exposure. For local use, stdio is the primary transport.
 
 ## 3. Client registration (stdio)
 
-Default registration (source 1, rds-supabase-fullstack checkout) — generic format shared by mainstream clients (top-level `mcpServers`, string `command`, array `args`, object `env`):
+Generic format shared by mainstream clients (top-level `mcpServers`, string `command`, array `args`, object `env`):
 
 ```json
 {
   "mcpServers": {
     "rds-supabase": {
       "type": "stdio",
-      "command": "uv",
-      "args": ["--directory", "<rds-supabase-fullstack>/server/mcp_huaweicloud_rds_supabase", "run", "mcp-huaweicloud-rds-supabase"],
+      "command": "uvx",
+      "args": ["mcp-huaweicloud-rds-supabase"],
       "env": {
         "HUAWEICLOUD_MCP_RDS_SUPABASE_URL": "http(s)://<rds_supabase_eip>:<rds_supabase_port>",
         "HUAWEICLOUD_MCP_RDS_SUPABASE_ANON_KEY": "<anon-key>",
@@ -86,12 +57,7 @@ Default registration (source 1, rds-supabase-fullstack checkout) — generic for
 }
 ```
 
-`<rds-supabase-fullstack>` is the repository checkout root; for source 2 substitute the huaweicloud-mcp checkout root. Once the package is published (source 3), the registration simplifies to:
-
-```json
-"command": "uvx",
-"args": ["mcp-huaweicloud-rds-supabase@latest"]
-```
+The bare package name resolves to the latest published version on every start — nothing to pin, nothing to update manually.
 
 Streamable HTTP registration (start the server first, per Section 2):
 
@@ -106,7 +72,7 @@ Streamable HTTP registration (start the server first, per Section 2):
 }
 ```
 
-Client field names differ (for example opencode uses `mcp.servers` with an array `command` and an `environment` object); follow the client's own configuration format. After registration, restart the client and confirm the server is connected: `get_project_url` must return the configured gateway URL, then a single `list_tables` call confirms the REST channel and keys.
+Client field names differ (opencode, for example, keys each server directly under the top-level `mcp` object — its `command` is an array and its env object is named `environment`); follow the client's own configuration format. After registration, restart the client and confirm the server is connected: `get_project_url` must return the configured gateway URL, then a single `list_tables` call confirms the REST channel and keys.
 
 ## 4. Environment variables
 
