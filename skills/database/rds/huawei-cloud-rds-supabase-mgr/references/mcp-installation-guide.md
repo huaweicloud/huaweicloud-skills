@@ -4,19 +4,18 @@
 
 ## 1. 动态安装与注册范围（本技能默认行为）
 
-skill 被 Supabase 生命周期管理及相关操作触发时，MCP 服务端**自动动态安装部署**——安装不是用户前置条件。agent 按本节流程完成安装部署；来源锁定与分支跟踪见第 2、4 节。
+skill 被 Supabase 生命周期管理及相关操作触发时，MCP 服务端**自动动态安装部署**——安装不是用户前置条件。agent 按本节流程完成安装部署；来源锁定见第 2、4 节。
 
 ### 1.1 安装部署流程（首次安装需用户确认）
 
 | 步骤 | 动作 | 说明 |
 |---|---|---|
 | 1. 检测 | `tools/list` 无本服务端，或连接失败 | 进入安装部署流程 |
-| 2. 方案确认（首次） | 向用户展示安装部署方案并确认 | 默认项目级注册到**当前会话项目**（「项目根」判定见 1.3）、检出目录、注册文件位置、写入的配置项清单（见 1.2）与**安装后需重启会话加载原生工具**一并说明；确认后才执行。已有注册的后续会话检测通过即直接使用，不重复确认 |
-| 3. 检出 | clone 到**本项目独立目录**（默认 main 分支） | `<项目根>/.mcp-servers/rds-supabase-fullstack`（命令见第 4 节，gitignore 见 1.4）；每项目独立一份，互不影响 |
-| 4. 依赖 | 包目录内 `uv sync` | uv 经包管理器安装（见第 3 节） |
-| 5. 注册 | 写入宿主的**项目级**配置（文件位置见 1.3） | env 只含项目级配置（区域/端点/项目 ID/请求注册表/本地执行记录），**不含凭据**（模板见第 5 节）。注册写入后**重启宿主会话**加载原生工具面——Claude Code 项目级 `.mcp.json` 会话内批准一次即连；CodeArts 修改既有条目后须手动重启会话 |
-| 6. 凭据 | 凭据从**用户级**读取（见 1.2） | 未配置则按 1.2「回退」引导用户带外配置后重启会话再验 |
-| 7. 验证 | 重启后**经原生 MCP 工具**按第 7 节三层验证 | 通过后进入业务流程（业务默认经原生工具执行，特殊场景由 agent 按实际判断） |
+| 2. 方案确认（首次） | 向用户展示安装部署方案并确认 | 默认项目级注册到**当前会话项目**（「项目根」判定见 1.3）、安装方式（uv 从 PyPI 安装，见第 4 节）、注册文件位置、写入的配置项清单（见 1.2）与**安装后需重启会话加载原生工具**一并说明；确认后才执行。已有注册的后续会话检测通过即直接使用，不重复确认 |
+| 3. 安装 | `uv tool install mcp-huaweicloud-rds-supabase-mgr`（PyPI 唯一来源，命令见第 4 节） | uv 经包管理器安装（见第 3 节）；安装为用户级 uv 工具，项目内不落源码目录 |
+| 4. 注册 | 写入宿主的**项目级**配置（文件位置见 1.3） | env 只含项目级配置（区域/端点/项目 ID/请求注册表/本地执行记录），**不含凭据**（模板见第 5 节）。注册写入后**重启宿主会话**加载原生工具面——Claude Code 项目级 `.mcp.json` 会话内批准一次即连；CodeArts 修改既有条目后须手动重启会话 |
+| 5. 凭据 | 凭据从**用户级**读取（见 1.2） | 未配置则按 1.2「回退」引导用户带外配置后重启会话再验 |
+| 6. 验证 | 重启后**经原生 MCP 工具**按第 7 节三层验证 | 通过后进入业务流程（业务默认经原生工具执行，特殊场景由 agent 按实际判断） |
 
 ### 1.2 注册范围与配置分层
 
@@ -62,29 +61,27 @@ skill 被 Supabase 生命周期管理及相关操作触发时，MCP 服务端**�
 
 ### 1.4 项目内目录与 .gitignore
 
-动态安装使用项目内两个目录，写入前检查 `.gitignore`（缺失则追加；追加属于项目文件修改，在 1.1 第 2 步方案确认环节一并说明）：
+动态安装仅在项目内使用一个目录，写入前检查 `.gitignore`（缺失则追加；追加属于项目文件修改，在 1.1 第 2 步方案确认环节一并说明）：
 
 ```gitignore
-.mcp-servers/
 .mcp-secrets/
 ```
 
-- `.mcp-servers/`：服务端源码检出（main 分支）与依赖环境——体积较大，绝不提交。
-- `.mcp-secrets/`：请求注册表（0600）与本地执行记录——绝不提交。
+- `.mcp-secrets/`：请求注册表（0600）与本地执行记录——绝不提交。服务端本体为用户级 uv 工具，项目内不落源码目录。
 
 ## 2. 服务与安装来源
 
 | 项 | 值 |
 |---|---|
 | 包名 / 可执行入口 | `mcp-huaweicloud-rds-supabase-mgr`（入口同名） |
-| 版本 / 许可证 | 0.1.0 / MIT |
+| 版本 / 许可证 | 最新发布版（uv 安装默认取最新）/ MIT |
 | Python | ≥ 3.10 |
 | 传输 | stdio（默认） / Streamable HTTP（`-t streamable-http`） |
 
 安装来源唯一且锁定：
 
-- ✅ **唯一来源：rds-supabase-fullstack 仓库检出**（https://github.com/huaweicloud/rds-supabase-fullstack ，包位于 `server/mcp_huaweicloud_rds_supabase_mgr/`，检出 main 分支，见第 4 节）。依赖 `huaweicloud-mcp-core` 经 `tool.uv.sources` 钉死仓库内本地路径，依赖解析必须以该仓库检出为根，`uv sync` / `uv run` 须在包目录内执行。
-- ❌ 该包**未发布到 PyPI**：`uvx mcp-huaweicloud-rds-supabase-mgr@latest` 拉不起本服务；PyPI 上的同名第三方包不是本服务，**禁止安装**——装上即错装，工具清单与安全护栏均不受本仓库约束。
+- ✅ **唯一来源：PyPI 官方发布包 `mcp-huaweicloud-rds-supabase-mgr`**（uv 安装命令见第 4 节）。依赖（含 `huaweicloud-mcp-core`）随包从 PyPI 一并解析，无仓库检出环节。
+- ❌ 从任何非 PyPI 渠道安装本服务（源码检出、第三方转包）——工具清单与安全护栏均不受官方发布包约束。
 
 ## 3. 前置条件
 
@@ -115,26 +112,25 @@ winget install astral-sh.uv
 - ✅ 生产环境钉住具体版本：`pipx install uv==0.13.7`、`winget install astral-sh.uv --version 0.13.7`（示例为 2026-12-02 验证过的版本；升级前先复核配套服务端）
 - ❌ 将远程安装脚本直接管道进 shell 执行——未经校验的安装器脚本不得执行（供应链红线）
 
-## 4. 启动与自检（源码检出方式）
+## 4. 安装与自检（uv 安装方式）
 
-> 动态安装按下方命令原样执行——clone 目标即 1.1 第 3 步的项目内目录 `<项目根>/.mcp-servers/rds-supabase-fullstack`。手动安装时检出位置自选，但须与注册模板 args 中的路径一致。
+> 动态安装按下方命令原样执行——uv 从 PyPI 解析安装为**用户级工具**（可执行入口 `mcp-huaweicloud-rds-supabase-mgr`），项目内不落源码目录。
 
 ```bash
-DIR="<项目根>/.mcp-servers/rds-supabase-fullstack"
-if [ -d "$DIR/.git" ]; then git -C "$DIR" fetch origin main && git -C "$DIR" checkout main && git -C "$DIR" pull --ff-only origin main; else git clone https://github.com/huaweicloud/rds-supabase-fullstack.git "$DIR"; fi
-cd "$DIR/server/mcp_huaweicloud_rds_supabase_mgr"
-uv sync
-uv run mcp-huaweicloud-rds-supabase-mgr --help
+uv tool install mcp-huaweicloud-rds-supabase-mgr
+mcp-huaweicloud-rds-supabase-mgr --help
 ```
 
-诊断 CLI（在包目录内执行；不提交云写操作，摘要不含资源值与凭据）：
+- 升级：`uv tool upgrade mcp-huaweicloud-rds-supabase-mgr`；生产需要钉版：`uv tool install mcp-huaweicloud-rds-supabase-mgr==<版本>`（换版须显式重装）。
+
+诊断 CLI（不提交云写操作，摘要不含资源值与凭据）：
 
 ```bash
-uv run python -m mcp_huaweicloud_rds_supabase_mgr.diagnostics check    # 本地配置语法
-uv run python -m mcp_huaweicloud_rds_supabase_mgr.diagnostics offline  # 不触网自检
-uv run python -m mcp_huaweicloud_rds_supabase_mgr.diagnostics discover # 用凭据列 IAM 项目与候选入口，输出 suggested_env
-uv run python -m mcp_huaweicloud_rds_supabase_mgr.diagnostics discover --probe              # 追加只读可达性探测
-uv run python -m mcp_huaweicloud_rds_supabase_mgr.diagnostics readonly --allow-cloud-read  # 已授权环境的真实只读检查
+uvx --from mcp-huaweicloud-rds-supabase-mgr python -m mcp_huaweicloud_rds_supabase_mgr.diagnostics check    # 本地配置语法
+uvx --from mcp-huaweicloud-rds-supabase-mgr python -m mcp_huaweicloud_rds_supabase_mgr.diagnostics offline  # 不触网自检
+uvx --from mcp-huaweicloud-rds-supabase-mgr python -m mcp_huaweicloud_rds_supabase_mgr.diagnostics discover # 用凭据列 IAM 项目与候选入口，输出 suggested_env
+uvx --from mcp-huaweicloud-rds-supabase-mgr python -m mcp_huaweicloud_rds_supabase_mgr.diagnostics discover --probe              # 追加只读可达性探测
+uvx --from mcp-huaweicloud-rds-supabase-mgr python -m mcp_huaweicloud_rds_supabase_mgr.diagnostics readonly --allow-cloud-read  # 已授权环境的真实只读检查
 ```
 
 `discover` 产出的 `suggested_env` 供勾选后回填注册配置；显式配置的 `HUAWEICLOUD_MCP_RDS_SUPABASE_MGR_ENDPOINT` 优先。探测可达不等于权限与生产验收。
@@ -152,8 +148,8 @@ uv run python -m mcp_huaweicloud_rds_supabase_mgr.diagnostics readonly --allow-c
   "mcpServers": {
     "mcp_huaweicloud_rds_supabase_mgr": {
       "type": "stdio",
-      "command": "uv",
-      "args": ["--directory", "<rds-supabase-fullstack 仓库检出绝对路径，动态安装默认 <项目根>/.mcp-servers/rds-supabase-fullstack>/server/mcp_huaweicloud_rds_supabase_mgr", "run", "mcp-huaweicloud-rds-supabase-mgr"],
+      "command": "uvx",
+      "args": ["mcp-huaweicloud-rds-supabase-mgr"],
       "env": {
         "HUAWEICLOUD_REGION": "<区域，项目级>",
         "HUAWEICLOUD_MCP_RDS_SUPABASE_MGR_REQUESTS_FILE": "<项目内 0600 请求注册表绝对路径，如 <项目根>/.mcp-secrets/rds-supabase-mgr-requests.json>",
@@ -164,7 +160,7 @@ uv run python -m mcp_huaweicloud_rds_supabase_mgr.diagnostics readonly --allow-c
 }
 ```
 
-`<rds-supabase-fullstack 仓库检出绝对路径>` 为仓库根的绝对路径，该目录下应能看到 `server/mcp_huaweicloud_rds_supabase_mgr/`。
+`uvx`（即 `uv tool run`）从 PyPI 解析执行本包并缓存环境；宿主进程须能在 `PATH` 中找到 `uv`。
 
 ### 5.2 opencode 变体
 
@@ -175,7 +171,7 @@ opencode：顶层键为 `mcp`（服务名直接作键）、`command` 为数组�
   "mcp": {
     "mcp_huaweicloud_rds_supabase_mgr": {
       "type": "local",
-      "command": ["uv", "--directory", "<rds-supabase-fullstack 仓库检出绝对路径>/server/mcp_huaweicloud_rds_supabase_mgr", "run", "mcp-huaweicloud-rds-supabase-mgr"],
+      "command": ["uvx", "mcp-huaweicloud-rds-supabase-mgr"],
       "enabled": true,
       "environment": {
         "HUAWEICLOUD_REGION": "<区域，项目级>",
@@ -189,7 +185,7 @@ opencode：顶层键为 `mcp`（服务名直接作键）、`command` 为数组�
 
 ### 5.3 Streamable HTTP
 
-先按第 4 节启动服务（凭据在启动服务的 shell 中来自用户级环境，随服务进程注入），再注册；opencode 将 `"type"` 改为 `"remote"`：
+先启动服务（凭据在启动服务的 shell 中来自用户级环境，随服务进程注入）——`mcp-huaweicloud-rds-supabase-mgr -t streamable-http`（或 `uvx mcp-huaweicloud-rds-supabase-mgr -t streamable-http`），再注册；opencode 将 `"type"` 改为 `"remote"`：
 
 ```json
 {
@@ -239,7 +235,7 @@ opencode：顶层键为 `mcp`（服务名直接作键）、`command` 为数组�
 
 | 层 | 动作 | 通过标准 |
 |---|---|---|
-| ① 进程层 | 包目录内执行 `diagnostics check` 与 `diagnostics offline` | 不碰云：配置语法与 stdio 两段式协议自检通过 |
+| ① 进程层 | 按第 4 节执行 `diagnostics check` 与 `diagnostics offline` | 不碰云：配置语法与 stdio 两段式协议自检通过 |
 | ② 注册层 | 客户端调 `get_supabase_capabilities` | 返回能力边界，`active_region` 与预期局点一致 |
 | ③ 云端层 | 客户端调 `list_supabase_applications`（limit=1） | 返回真实数据——凭据、端点与项目全通 |
 

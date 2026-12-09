@@ -10,8 +10,8 @@
 
 | # | 检查 | 命令/操作 | 成功标准 |
 |---|---|---|---|
-| V1.1 | uv 环境可用 | 包目录（`rds-supabase-fullstack/server/mcp_huaweicloud_rds_supabase_mgr`）内 `uv sync` | 依赖解析成功，无错误 |
-| V1.2 | MCP 服务器可启动 | `uv run mcp-huaweicloud-rds-supabase-mgr --help`；或 `uv run python -m mcp_huaweicloud_rds_supabase_mgr.diagnostics offline` | 帮助信息正常输出 / 不触网自检通过 |
+| V1.1 | uv 安装成功 | `uv tool install mcp-huaweicloud-rds-supabase-mgr` | PyPI 解析安装成功，`uv tool list` 含该工具 |
+| V1.2 | MCP 服务器可启动 | `mcp-huaweicloud-rds-supabase-mgr --help`；或 `uvx --from mcp-huaweicloud-rds-supabase-mgr python -m mcp_huaweicloud_rds_supabase_mgr.diagnostics offline` | 帮助信息正常输出 / 不触网自检通过 |
 | V1.3 | 宿主注册生效 | 宿主内 `tools/list` | 返回 58 工具（数量以运行时返回为准） |
 | V1.4 | 能力与区域正确 | 宿主内调 `get_supabase_capabilities` | 返回能力边界；`active_region` 与预期局点一致 |
 | V1.5 | 云端连通 | 宿主内调 `list_supabase_applications`（limit=1） | 返回真实数据——凭据、端点与项目全通 |
