@@ -4,26 +4,20 @@
 
 ## 定位与分发
 
-本技能为应用开发与平台排错的只读用法层指导；数据面操作（查询、SQL 执行、用户管理、存储配置）经 `mcp_huaweicloud_rds_supabase` MCP 服务器（服务器版本 0.1.0）执行。
+本技能为应用开发与平台排错的只读用法层指导；数据面操作（查询、SQL 执行、用户管理、存储配置）经 `mcp_huaweicloud_rds_supabase` MCP 服务器执行。
 
-安装方式以**本项目的正式发布**为准：发布前一律按方式一源码运行。可访问 `https://pypi.org/pypi/mcp-huaweicloud-rds-supabase/json` 辅助确认——但返回 200 仅代表该名称存在于注册表，不证明发行方可信（该包将接收 service_role 密钥），不可仅凭 200 改用方式三；404 表示未发布。当前状态：未发布（404），后续以项目发布声明为准。
+安装使用 PyPI 正式发布包 `mcp-huaweicloud-rds-supabase`（要求 Python ≥ 3.10），始终使用最新发布版本，文档不锁定具体版本号。前置条件：本机已安装 uv（`uvx` 命令在 PATH 中）。安装方式唯一，见下。
 
-历史废弃包声明：PyPI 检索可能命中旧发行 `mcp-server-huaweicloud-rds-supabase`（0.4.5）。该包已废弃——入口名、环境变量契约与工具集均与当前服务器不一致，**禁止安装或使用**；命中它不代表当前服务器已发布，不得据此改用旧包或旧环境变量。安装一律按本节方式执行。安装方式按优先级排列：
+历史废弃包声明：PyPI 上另存在旧发行 `mcp-server-huaweicloud-rds-supabase`（0.4.5）。该包已废弃——入口名、环境变量契约与工具集均与当前服务器不一致，**禁止安装或使用**。安装只认 `mcp-huaweicloud-rds-supabase`（注意旧包名多 `server-` 前缀），不得混用。
 
 ```bash
-# 方式一（当前可用）：rds-supabase-fullstack 仓库源码，<repo> 为仓库检出根目录
-git clone https://github.com/huaweicloud/rds-supabase-fullstack.git
-uv --directory <repo>/server/mcp_huaweicloud_rds_supabase run mcp-huaweicloud-rds-supabase
-
-# 方式二：huaweicloud-mcp 仓库源码（once the server is available there）
-git clone https://github.com/huaweicloud/huaweicloud-mcp.git
-uv --directory <repo>/server/mcp_huaweicloud_rds_supabase run mcp-huaweicloud-rds-supabase
-
-# 方式三（本项目正式发布后可用）：PyPI 包。uvx 按需动态拉起——首次运行解析并缓存运行环境，
+# 安装与运行（唯一方式）：PyPI 发布包。uvx 按需动态拉起——首次运行解析并缓存运行环境，
 # 本地已存在时直接复用，不重复下载或创建；生产环境固定版本 @<version>，
 # 避免 @latest 静默升级改变工具行为
 uvx mcp-huaweicloud-rds-supabase@latest
-uv tool install mcp-huaweicloud-rds-supabase   # 可选持久化安装（跨项目可见；需项目级隔离时用方式一注册），更新加 --reinstall
+
+# 可选持久化安装（全局命令、跨项目可见；各项目需独立锁版本时用注册示例中的 @<version> 形式），更新加 --reinstall
+uv tool install mcp-huaweicloud-rds-supabase
 ```
 
 工具清单以运行时 `tools/list` 的返回结果为准（工具集随上游演进），不得凭记忆猜测工具名或参数（见 SKILL.md Core Commands 一节）。
@@ -32,15 +26,15 @@ uv tool install mcp-huaweicloud-rds-supabase   # 可选持久化安装（跨项�
 
 通用格式（主流客户端一致：顶层 `mcpServers`、字符串 `command`、数组 `args`、对象 `env`；各客户端字段名略有差异，以其自身配置格式为准）。真实密钥必须通过带外方式注入，不得写入版本库。
 
-源码方式注册（当前）：
+注册示例（stdio，uvx 拉起）：
 
 ```json
 {
   "mcpServers": {
     "rds-supabase": {
       "type": "stdio",
-      "command": "uv",
-      "args": ["--directory", "<repo>/server/mcp_huaweicloud_rds_supabase", "run", "mcp-huaweicloud-rds-supabase"],
+      "command": "uvx",
+      "args": ["mcp-huaweicloud-rds-supabase@latest"],
       "env": {
         "HUAWEICLOUD_MCP_RDS_SUPABASE_URL": "http(s)://<rds_supabase_eip>:<rds_supabase_port>",
         "HUAWEICLOUD_MCP_RDS_SUPABASE_ANON_KEY": "<anon-key>",
@@ -51,7 +45,7 @@ uv tool install mcp-huaweicloud-rds-supabase   # 可选持久化安装（跨项�
 }
 ```
 
-包发布后改用 uvx 形式（`env` 不变）：`"command": "uvx", "args": ["mcp-huaweicloud-rds-supabase@latest"]`。
+生产环境如需锁定（避免 `@latest` 静默升级改变工具行为）：`"args": ["mcp-huaweicloud-rds-supabase@<version>"]`，版本号以 PyPI 实际发布为准。
 
 `HUAWEICLOUD_MCP_READ_ONLY` 默认为 `false`（未设置时服务器即视为 false，写操作与 SQL 通道开箱可用，无需为执行类操作改配置）：服务器将 `execute_sql` 归类为写类工具，设为 `true` 后 `execute_sql` 被整体拦截（含 `read_only=true` 的只读调用），SQL 通道不可用。仅在完全不需要 SQL 通道的场景显式设为 `true`。
 
