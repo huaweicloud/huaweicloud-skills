@@ -71,6 +71,36 @@ A5_PROBE_NAMES = {
     "startup_health": "start_probe",
 }
 
+# 标准角色名 → 专用启动/探针脚本映射(single 形式统一用 start_vllm.sh/health_check.sh,
+# 多单元形态按标准单元名映射专用脚本;角色由 cmd 指向的脚本文件名区分,无需注入 VLLM_ROLE)
+ROLE_START_SCRIPT = {
+    "master": "start_vllm_master.sh",
+    "worker": "start_vllm_worker.sh",
+    "routeserver": "start_vllm_routeserver.sh",
+    "prefill": "start_vllm_prefill.sh",
+    "decode": "start_vllm_decode.sh",
+}
+ROLE_HEALTH_SCRIPT = {k: v.replace("start_vllm", "health_check") for k, v in ROLE_START_SCRIPT.items()}
+
+
+def unit_scripts(role_name, n_roles):
+    """按单元名返回 (启动脚本, 探针脚本) 文件名。
+
+    single 形式(--role 数量=1)统一用 start_vllm.sh/health_check.sh;
+    多单元形态(multi_node=master/worker,pd=routeserver/prefill/decode)按标准单元名
+    映射专用脚本 start_vllm_<role>.sh/health_check_<role>.sh;
+    非标准单元名回退统一脚本并提示(可经 --role-extra-json 覆盖该单元 cmd)。
+    """
+    if n_roles == 1:
+        return "start_vllm.sh", "health_check.sh"
+    start = ROLE_START_SCRIPT.get(role_name, "start_vllm.sh")
+    health = ROLE_HEALTH_SCRIPT.get(role_name, "health_check.sh")
+    if start == "start_vllm.sh":
+        print(f"[提示] 单元名 '{role_name}' 非标准角色名(master/worker/routeserver/prefill/decode),"
+              f"cmd 回退统一脚本 start_vllm.sh;标准形态请用标准单元名,"
+              f"或经 --role-extra-json 覆盖该单元 cmd")
+    return start, health
+
 
 def apply_a5_group_fields(group, force_secret_type=False):
     """为 group 补 A5 特殊字段(不改动已有值,setdefault 语义)。
@@ -125,8 +155,8 @@ def build_request_body(args):
     """构建 CreateInferService 请求体(顶层平铺结构)。
 
 单部署单元: 所有 role 收集到 group_configs[0].unit_configs[]。
-3 种部署形式: single(1 unit master)/multi_node(2 unit master+worker)/pd(3 unit proxy+prefill+decode)。
-PD 分离: 3 个 unit(proxy/prefill/decode);多机部署: 2 个 unit(master/worker);单机: 1 个 unit(master)。
+3 种部署形式: single(1 unit master)/multi_node(2 unit master+worker)/pd(3 unit routeserver+prefill+decode)。
+各单元 cmd/probe 按单元名指向专用脚本(标准角色名 → start_vllm_<role>.sh/health_check_<role>.sh;单 role → start_vllm.sh)。
 --raw-json 优先级最高,直接放行平铺 JSON。
 """
     roles = []
@@ -185,7 +215,7 @@ PD 分离: 3 个 unit(proxy/prefill/decode);多机部署: 2 个 unit(master/work
             sys.exit(f"[错误] --role-extra-json 不是合法 JSON: {e}")
 
     # 所有 role(推理单元)收集到单一 group_configs[0].unit_configs[]
-    # (单部署单元;PD 分离 = 3 个单元 proxy/prefill/decode,多机部署 = 2 个单元 master/worker,单机 = 1 个单元 master)
+    # (单部署单元;PD 分离 = 3 个单元 routeserver/prefill/decode,多机部署 = 2 个单元 master/worker,单机 = 1 个单元 master)
     group_replicas = getattr(args, "group_replicas", 1) or 1
     unit_replicas = getattr(args, "unit_replicas", 1) or 1
     unit_configs = []
@@ -194,13 +224,14 @@ PD 分离: 3 个 unit(proxy/prefill/decode);多机部署: 2 个 unit(master/work
         replicas = role.get("replicas", 1)
         probe = role.pop("probe", {})
         failure_threshold = probe.get("failure_threshold", 300)
-        probe_cmd = "bash /home/ma-user/code/health_check.sh {}"
+        start_script, health_script = unit_scripts(role_name, len(roles))
+        probe_cmd = f"bash /home/ma-user/code/{health_script} {{}}"
         unit = {
             "name": role_name,
             "count": replicas,
             "group_count": unit_replicas,
             "role": "COMMON",
-            "cmd": "bash /home/ma-user/code/start_vllm.sh",
+            "cmd": f"bash /home/ma-user/code/{start_script}",
             "image": {"source": "SWR", "swr_path": ""},
             "liveness_health": {
                 "check_method": "EXEC",
@@ -247,17 +278,21 @@ PD 分离: 3 个 unit(proxy/prefill/decode);多机部署: 2 个 unit(master/work
             unit.update(extra[role_name])
         elif str(i) in extra:
             unit.update(extra[str(i)])
-        # PD 分离 proxy 单元: --proxy-custom-spec 注入 custom_spec(card=0,替代 flavor)
-        # proxy 不消耗 NPU 卡,专属池无 0 卡预置 flavor,必须用 custom_spec;公共池不支持自定义规格,
-        # proxy 改用预置 CPU 规格 flavor 经 --role-extra-json '{"proxy":{"flavor":"..."}}' 注入;
+        # PD 分离 routeserver 单元: --routeserver-custom-spec 注入 custom_spec(card=0,替代 flavor)
+        # routeserver 不消耗 NPU 卡,专属池无 0 卡预置 flavor,必须用 custom_spec;公共池不支持自定义规格,
+        # routeserver 改用预置 CPU 规格 flavor 经 --role-extra-json '{"routeserver":{"flavor":"..."}}' 注入;
         # recovery/termination_grace 与其他单元一致(骨架默认 Instance + 1s)
-        proxy_custom_spec = getattr(args, "proxy_custom_spec", "")
-        if role_name == "proxy" and proxy_custom_spec:
+        routeserver_custom_spec = getattr(args, "routeserver_custom_spec", "")
+        if role_name == "routeserver" and routeserver_custom_spec:
             try:
-                unit["custom_spec"] = json.loads(proxy_custom_spec)
+                unit["custom_spec"] = json.loads(routeserver_custom_spec)
             except json.JSONDecodeError as e:
-                sys.exit(f"[错误] --proxy-custom-spec 不是合法 JSON: {e}")
+                sys.exit(f"[错误] --routeserver-custom-spec 不是合法 JSON: {e}")
             unit.pop("flavor", None)
+        # PD 分离 routeserver 单元: --routeserver-image 注入 RouteServer 镜像(routeserver 单元与 vllm 单元分属不同镜像)
+        routeserver_image = getattr(args, "routeserver_image", "")
+        if role_name == "routeserver" and routeserver_image and not (unit.get("image") or {}).get("swr_path"):
+            unit["image"] = {"source": "SWR", "swr_path": routeserver_image}
         unit_configs.append(unit)
 
     group = {
@@ -358,21 +393,23 @@ PD 分离: 3 个 unit(proxy/prefill/decode);多机部署: 2 个 unit(master/work
         for i, r in enumerate(legacy_roles):
             replicas = r.pop("replicas", 1)
             probe = r.pop("probe", {})
+            legacy_role_name = r.pop("name", f"role-{i + 1}")
+            start_script, health_script = unit_scripts(legacy_role_name, len(legacy_roles))
             unit = {
-                "name": r.pop("name", f"role-{i + 1}"),
+                "name": legacy_role_name,
                 "count": replicas,
                 "group_count": replicas,
                 "role": "COMMON",
-                "cmd": "bash /home/ma-user/code/start_vllm.sh",
+                "cmd": f"bash /home/ma-user/code/{start_script}",
             }
             for attr in ("image", "envs", "files", "liveness_health", "readiness_health", "startup_health", "recovery"):
                 if attr in r:
                     unit[attr] = r.pop(attr)
             if not any(k in unit for k in ("liveness_health", "readiness_health", "startup_health")):
                 ft = probe.get("failure_threshold", 300)
-                unit["liveness_health"] = {"check_method": "EXEC", "cmd": "bash /home/ma-user/code/health_check.sh liveness", "failure_threshold": ft, "initial_delay_seconds": 300, "period_seconds": 60, "protocol": "HTTP", "timeout_seconds": 60}
-                unit["readiness_health"] = {"check_method": "EXEC", "cmd": "bash /home/ma-user/code/health_check.sh readiness", "failure_threshold": ft, "initial_delay_seconds": 300, "period_seconds": 60, "protocol": "HTTP", "timeout_seconds": 60}
-                unit["startup_health"] = {"check_method": "EXEC", "cmd": "bash /home/ma-user/code/health_check.sh startup", "failure_threshold": ft, "initial_delay_seconds": 300, "period_seconds": 60, "protocol": "HTTP", "timeout_seconds": 60}
+                unit["liveness_health"] = {"check_method": "EXEC", "cmd": f"bash /home/ma-user/code/{health_script} liveness", "failure_threshold": ft, "initial_delay_seconds": 300, "period_seconds": 60, "protocol": "HTTP", "timeout_seconds": 60}
+                unit["readiness_health"] = {"check_method": "EXEC", "cmd": f"bash /home/ma-user/code/{health_script} readiness", "failure_threshold": ft, "initial_delay_seconds": 300, "period_seconds": 60, "protocol": "HTTP", "timeout_seconds": 60}
+                unit["startup_health"] = {"check_method": "EXEC", "cmd": f"bash /home/ma-user/code/{health_script} startup", "failure_threshold": ft, "initial_delay_seconds": 300, "period_seconds": 60, "protocol": "HTTP", "timeout_seconds": 60}
             raw_flat["group_configs"].append({
                 "name": f"group-{i}",
                 "weight": 100,
@@ -547,14 +584,16 @@ def validate_request_body(body):
             elif not isinstance(uc.get("count"), int) or uc.get("count") < 1:
                 problems.append(f"unit_configs[{j}].count 须为 >=1 的整数")
             if not uc.get("flavor") and not uc.get("custom_spec"):
-                problems.append(f"unit_configs[{j}].flavor 缺失(专属池 proxy 单元可用 custom_spec 替代;公共池全部单元(含 proxy)均须用预置规格 flavor)")
+                problems.append(f"unit_configs[{j}].flavor 缺失(专属池 routeserver 单元可用 custom_spec 替代;公共池全部单元(含 routeserver)均须用预置规格 flavor)")
             if not pool_present and uc.get("custom_spec"):
                 problems.append(
                     f"unit_configs[{j}].custom_spec 公共资源池不支持自定义规格(请求体无 pool_id 即按公共池处理): "
-                    f"公共池须用预置规格 flavor(PD proxy 用 CPU 规格 vcpus≥4/16GB);若本意为专属池请补 --pool-id"
+                    f"公共池须用预置规格 flavor(PD routeserver 用 CPU 规格 vcpus≥4/16GB);若本意为专属池请补 --pool-id"
                 )
             if not (uc.get("image") or {}).get("swr_path"):
                 problems.append(f"unit_configs[{j}].image.swr_path 缺失")
+            if (uc.get("name") or "").lower() == "routeserver" and not (uc.get("image") or {}).get("swr_path"):
+                problems.append(f"unit_configs[{j}] 为 PD routeserver 单元,须使用 RouteServer 镜像地址(--routeserver-image 或 --role-extra-json routeserver.image)")
             if not uc.get("cmd"):
                 problems.append(f"unit_configs[{j}].cmd 缺失")
             for probe_name in ("startup_health", "liveness_health", "readiness_health"):
@@ -575,7 +614,7 @@ def validate_request_body(body):
                 problems.append(
                     f"unit_configs[0].name='{ucs[0].get('name')}' 违反核心规范: "
                     f"第一推理单元不能是 worker/decode(ModelArts 请求都发送到 group 0,"
-                    f"worker/decode 不具备接受请求功能);须为 master(single/multi_node)或 proxy(PD 分离)"
+                    f"worker/decode 不具备接受请求功能);须为 master(single/multi_node)或 routeserver(PD 分离)"
                 )
     # service_invoke 三项必填(缺任一项报 ModelArts.6400);A5 时 port 在 advanced_config
     si = (body.get("runtime_config") or {}).get("service_invoke") or {}
@@ -701,21 +740,32 @@ def parse_args():
                    help="推理单元,可重复: name=role-1,replicas=1。**单部署单元结构**: "
                         "所有 --role 收集到同一 group_configs[0].unit_configs[]——"
                         "单机部署传 1 个(name=master);多机部署传 2 个(name=master,replicas=1 name=worker,replicas=N-1);"
-                        "PD 分离传 3 个(name=proxy,replicas=1 name=prefill,replicas=N name=decode,replicas=M);"
+                        "PD 分离传 3 个(name=routeserver,replicas=1 name=prefill,replicas=N name=decode,replicas=M);"
+                        "单元名即角色,决定 cmd 指向的专用脚本(master/worker → start_vllm_master.sh/start_vllm_worker.sh;"
+                        "routeserver/prefill/decode → start_vllm_routeserver.sh/start_vllm_prefill.sh/start_vllm_decode.sh;"
+                        "单 role → start_vllm.sh;非标准单元名回退统一脚本并提示);"
                         "unit_configs[].count(=replicas)为单元部署实例数 N(按部署形态自适应);"
                         "单元名仅允许小写字母/数字/连字符)")
     p.add_argument("--role-extra-json", default="",
                    help="按角色附加字段的 JSON(键为单元名,仅小写字母/数字/连字符),如 "
-                        '{"proxy":{"flavor":"modelarts.vm.arm.10u.1024g.npu.0","cmd":"python /home/ma-user/code/load_balance_proxy_server_example.py --host 0.0.0.0 --port 8080 --prefiller-hosts ... --decoder-hosts ..."},'
-                        '"prefill":{"image":"swr.xxx/vllm-ascend:v0.23.0","envs":{"VLLM_ROLE":"prefill"}},'
-                        '"decode":{"image":"swr.xxx/vllm-ascend:v0.23.0","envs":{"VLLM_ROLE":"decode"}}}'
-                        "(PORT 已在脚本内按角色内置默认值 proxy=8080/prefill=8080/decode=7100,envs 无需注入 PORT)")
-    p.add_argument("--proxy-custom-spec", default="",
-                   help="PD 分离 proxy 单元 custom_spec JSON(card=0,proxy 不消耗 NPU,资源池无 0 卡预置 flavor 时必填),"
-                        "如 '{\"arch\":\"arm64\",\"card\":0.0,\"cpu\":10,\"memory\":102400.0,\"ratio\":2,\"type_alias\":\"Snt9b23\"}';"
-                        "传入后自动注入到名为 proxy 的 unit(custom_spec 替代 flavor;recovery/termination_grace 与其他单元一致,骨架默认 Instance+1s);"
-                        "仅专属池——公共资源池不支持自定义规格,proxy 改用公共池预置 CPU 规格 flavor(vcpus≥4/内存≥16GB),"
-                        "经 --role-extra-json '{\"proxy\":{\"flavor\":\"...\"}}' 注入")
+                        '{"routeserver":{"flavor":"modelarts.vm.arm.10u.1024g.npu.0"},'
+                        '"prefill":{"image":"swr.xxx/vllm-ascend:v0.23.0"},'
+                        '"decode":{"image":"swr.xxx/vllm-ascend:v0.23.0"}}'
+                        "(PD 分离 routeserver 单元用 RouteServer 镜像(见 --routeserver-image),code 目录不再含二进制制品;"
+                        "标准形态三单元无需注入任何 envs——角色由 cmd 指向 start_vllm_<role>.sh 区分,"
+                        "PORT 已在脚本内按角色内置默认值 routeserver=8080/prefill=8080/decode=7100;"
+                        "定制 PD 统一脚本场景经本参数逐单元覆盖 cmd 与 envs,"
+                        '如 {"prefill":{"cmd":"bash /home/ma-user/code/start_vllm.sh","envs":{"VLLM_ROLE":"prefill"}}})')
+    p.add_argument("--routeserver-custom-spec", default="",
+                   help="PD 分离 routeserver 单元 custom_spec JSON(card=0,routeserver 不消耗 NPU,资源池无 0 卡预置 flavor 时必填),"
+                        "如 '{\"arch\":\"arm64\",\"card\":0.0,\"cpu\":8,\"memory\":32768.0}'(统一 0卡 8u32g);"
+                        "传入后自动注入到名为 routeserver 的 unit(custom_spec 替代 flavor;recovery/termination_grace 与其他单元一致,骨架默认 Instance+1s);"
+                        "仅专属池——公共资源池不支持自定义规格,routeserver 改用公共池预置 CPU 规格 flavor(vcpus≥4/内存≥16GB),"
+                        "经 --role-extra-json '{\"routeserver\":{\"flavor\":\"...\"}}' 注入")
+    p.add_argument("--routeserver-image", default="",
+                   help="PD 分离 routeserver 单元镜像地址(SWR,RouteServer 镜像,如 swr.cn-north-4.myhuaweicloud.com/<org>/hw_rs:0.1.0);"
+                        "传入后自动注入到名为 routeserver 的 unit 的 image.swr_path(routeserver 单元从 vllm 镜像切换为 RouteServer 镜像);"
+                        "prefill/decode 单元镜像仍经 --role-extra-json 的 image 字段提供;若 --role-extra-json 已显式给 routeserver.image 则以该值为准")
     p.add_argument("--chip-model", choices=["a2", "a3", "a5"], default="a2",
                    help="目标资源池芯片型号: a2(910B)/a3(910C)/a5(950 系列 snt9e)。"
                         "默认 a2,走 A2/A3 已验证的请求体骨架;选 a5 时补充 A5 特殊字段"

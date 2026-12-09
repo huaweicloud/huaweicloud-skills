@@ -1,5 +1,5 @@
 #!/bin/bash
-# vllm-ascend PD 分离启动模板(Proxy/Prefill/Decode 三角色,VLLM_ROLE 注入 + 节点 master/worker 经 get_master_ip.py 按 group_idx 判定)
+# vllm-ascend PD 分离 prefill 专用启动模板(kv_producer;单元内部 master/worker 经 get_master_ip.py 1 读 rank table group 1 判定)
 
 set -e
 
@@ -19,11 +19,11 @@ ASCEND_RT_VISIBLE_DEVICES="${ASCEND_RT_VISIBLE_DEVICES:-0,1,2,3,4,5,6,7}"
 # 可能只给单卡,推导为 TP=1,大模型权重装不进单卡显存 → 启动崩溃)
 # 单节点脚本 TP 值缺失时按芯片卡数取值(A2/950DT 8,A3 16)
 TP_SIZE="${TP_SIZE:-2}"
-# PD 分离 prefill/decode 各自数据并行数(按官网 kv_connector_extra_config 推导;
-# 同 TP_SIZE 由模板按 1.2 确认的节点数×卡数/TP 固定填入,不依赖 envs 注入):
-#   PREFILL_DP_SIZE = 1 (prefill 单实例承载 P 组全部 prefill 工作)
-#   DECODE_DP_SIZE = 部署所需节点数 × 芯片卡数 / TP_SIZE (D 组跨节点 DP)
-# DATA_PARALLEL_SIZE 按 VLLM_ROLE 切换:prefill 用 PREFILL_DP_SIZE,decode 用 DECODE_DP_SIZE
+# PD 分离 prefill/decode 各自数据并行数(按官网 kv_connector_extra_config 填入,不依赖 envs 注入):
+#   稠密(非 MoE)模型两者固定 1——vLLM 非 MoE DP 引擎被强制独立(data_parallel_size=1),
+#   多 P 经 prefill 单元多实例承载(每实例独立引擎,各自完整 API server,routeserver 路由全部实例);
+#   MoE 模型可单引擎跨实例 DP(PREFILL_DP_SIZE/DECODE_DP_SIZE=实例数,master+headless worker)
+# prefill 单元 DATA_PARALLEL_SIZE 固定为 PREFILL_DP_SIZE(decode 单元对应 DECODE_DP_SIZE)
 PREFILL_DP_SIZE="${PREFILL_DP_SIZE:-1}"
 DECODE_DP_SIZE="${DECODE_DP_SIZE:-1}"
 # 单节点数据并行数 = 每台推理单元的实例数(PD 分离每节点每角色 1 个实例)
@@ -32,29 +32,21 @@ DATA_PARALLEL_SIZE_LOCAL="${DATA_PARALLEL_SIZE_LOCAL:-1}"
 DATA_PARALLEL_RPC_PORT="${DATA_PARALLEL_RPC_PORT:-13389}"
 # 最大上下文长度
 MAX_MODEL_LEN="${MAX_MODEL_LEN:-4096}"
+# 最大并发序列数(从模型适配文档提取的固定值;H28 MoE 通信窗口预算按此变量估算,
+# 生成产物时 MODEL_ARGS 中以 --max-num-seqs "${MAX_NUM_SEQS}" 引用,勿写死字面值)
+MAX_NUM_SEQS="${MAX_NUM_SEQS:-16}"
 # 显存利用率
 GPU_MEM_UTIL="${GPU_MEM_UTIL:-0.9}"
 # 精度类型: auto / float16 / bfloat16(昇腾上大模型通常用 bfloat16)
 DTYPE="${DTYPE:-bfloat16}"
 # 服务监听端口(官网 V8: --port = vllm-start-port + 本地 DP rank i,每实例递增)
-# 三角色起始端口已在脚本内按角色内置默认值(proxy=8080/prefill=8080/decode=7100),
-# 无需 ModelArts envs 注入 PORT;如需自定义覆盖,可经环境变量 VLLM_START_PORT 传入。
+# prefill 起始端口已在脚本内内置默认值 8080,无需 ModelArts envs 注入 PORT;
+# 如需自定义覆盖,可经环境变量 VLLM_START_PORT 传入。
 # prefill/decode 各自不同起始端口,避免同节点角色端口冲突;DP_RANK 由脚本从 rank table 推导
 VLLM_START_PORT="${VLLM_START_PORT:-8080}"
-# decode 角色起始端口与 prefill 不同(脚本按 VLLM_ROLE 自动切换,无需 envs 注入)
-# 如需自定义覆盖,可经环境变量 DECODE_START_PORT 传入
-DECODE_START_PORT="${DECODE_START_PORT:-7100}"
 # 目标芯片型号(仅记录用途: 910B/910C(A3)/310P 等,不同芯片的
 # dtype/量化/并行参数可能不同,务必以 vllm-ascend 对应芯片的适配文档为准)
 CHIP_MODEL="${CHIP_MODEL:-}"
-
-# PD 服务角色: proxy / prefill / decode
-# 由 ModelArts 同一部署单元内 3 个推理单元分别注入(单元 A=proxy、单元 B=prefill、单元 C=decode)。
-# proxy: 独立 HTTP 代理进程(运行 load_balance_proxy_server_example.py,不运行 vllm serve,不消耗 NPU 卡)
-# prefill: vllm serve kv_producer,master/worker 由 get_master_ip.py 1 读 rank table group 1 判定
-# decode: vllm serve kv_consumer,DP 主节点 IP 由 get_master_ip.py 2 读 rank table group 2 获取
-# (官网 V2: D 组 --dp-address 指向 D 组自己的第一个 server,不是 prefill 组的 master)
-VLLM_ROLE="${VLLM_ROLE:-}"
 
 # hixlep 配置目录(A5 UB 超平面通信所需,P↔D KV cache 经 UB 链路传输;
 # vllm-ascend 通过 kv_connector_extra_config.ascend_local_comm_res_path 读取,
@@ -70,78 +62,6 @@ OFFLINE_PKG_DIR="${OFFLINE_PKG_DIR:-${CUR_DIR}/a5_hixlep}"
 
 export ASCEND_RT_VISIBLE_DEVICES
 
-# ---------- proxy 角色: 独立 HTTP 代理,不运行 vllm serve(须在权重自检前 exec 退出) ----------
-# 官网 load_balance_proxy_server_example.py: 接收客户端请求,路由到 prefiller/decoder
-# proxy 不消耗 NPU 卡,实例数只能为 1
-# proxy hosts/ports 推导优先级: ① GLOBAL_RANK_TABLE_FILE_PATH 注入时从 rank table 解析(group 1=prefill,group 2=decode)
-#   ② envs 兜底注入 PREFILLER_HOSTS_ENV/PREFILLER_PORTS_ENV/DECODER_HOSTS_ENV/DECODER_PORTS_ENV
-#   (ModelArts PD 分离未必注入 rank table,部署单元 envs 经 PREFILLER_HOSTS_ENV 等兜底)
-if [ "${VLLM_ROLE}" = "proxy" ]; then
-    PROXY_PORT="${PROXY_PORT:-8080}"
-    PREFILLER_START_PORT="${PREFILLER_START_PORT:-8080}"
-    DECODER_START_PORT="${DECODER_START_PORT:-7100}"
-    PREFILLER_HOSTS="${PREFILLER_HOSTS_ENV:-}"
-    PREFILLER_PORTS="${PREFILLER_PORTS_ENV:-}"
-    DECODER_HOSTS="${DECODER_HOSTS_ENV:-}"
-    DECODER_PORTS="${DECODER_PORTS_ENV:-}"
-    if [ -n "${GLOBAL_RANK_TABLE_FILE_PATH:-}" ]; then
-        # 等待 rank table status=completed 再解析: proxy(0 卡)秒级启动,读未完成的 rank table
-        # 会漏注册后启动的实例(实测 PD 1P1D proxy 只注册到一半 decoder);
-        # 超时(600s)后退回 envs 兜底,envs 也为空则由下方错误分支退出
-        _rt_waited=0
-        _derived=""
-        while true; do
-            _derived=$(PYTHONUNBUFFERED=1 python3 -c "
-import json,os
-try:
-    with open(os.getenv('GLOBAL_RANK_TABLE_FILE_PATH')) as f: rt=json.load(f)
-    if rt.get('status') != 'completed': raise ValueError('status not completed')
-    g1=rt['server_group_list'][1]['server_list']; g2=rt['server_group_list'][2]['server_list']
-    if not g1 or not g2: raise ValueError('empty group')
-    print(g1[0]['server_ip']); print(' '.join(s['server_ip'] for s in g2))
-except Exception:
-    pass
-" 2>/dev/null)
-            if [ -n "${_derived}" ]; then break; fi
-            if [ "${_rt_waited}" -ge 600 ]; then
-                echo "[WARN] proxy 等待 rank table completed 超时(600s),退回 envs 兜底推导" >&2
-                break
-            fi
-            sleep 5
-            _rt_waited=$((_rt_waited + 5))
-        done
-        _prefill_master=$(echo "${_derived}" | sed -n '1p')
-        _decode_ips=$(echo "${_derived}" | sed -n '2p')
-        if [ -n "${_prefill_master}" ]; then PREFILLER_HOSTS="${_prefill_master}"; fi
-        if [ -n "${_decode_ips}" ]; then DECODER_HOSTS="${_decode_ips}"; fi
-        if [ -n "${_prefill_master}" ]; then PREFILLER_PORTS="${PREFILLER_START_PORT}"; fi
-        if [ -n "${_decode_ips}" ]; then
-            _d_ports=""
-            _d_idx=0
-            for _ip in ${_decode_ips}; do
-                _d_ports="${_d_ports} $((DECODER_START_PORT + _d_idx))"
-                _d_idx=$((_d_idx + 1))
-            done
-            DECODER_PORTS=$(echo "${_d_ports}" | xargs)
-        fi
-    fi
-    if [ -z "${PREFILLER_HOSTS}" ] || [ -z "${DECODER_HOSTS}" ]; then
-        echo "[ERROR] proxy 角色无法推导 PREFILLER_HOSTS/DECODER_HOSTS(rank table 未注入或解析失败,envs 兜底也为空)" >&2
-        echo "  诊断: GLOBAL_RANK_TABLE_FILE_PATH='${GLOBAL_RANK_TABLE_FILE_PATH:-<empty>}' VLLM_ROLE='${VLLM_ROLE:-<empty>}' CUR_DIR='${CUR_DIR}'" >&2
-        echo "  排查: ① rank table 未注入 → 部署单元 envs 注入 PREFILLER_HOSTS_ENV/PREFILLER_PORTS_ENV/DECODER_HOSTS_ENV/DECODER_PORTS_ENV;② rank table 注入但解析失败 → 检查 server_group_list 结构(预期 [1]=prefill [2]=decode)" >&2
-        exit 1
-    fi
-    echo "[pd-proxy] Starting load_balance_proxy_server on port ${PROXY_PORT}"
-    echo "[pd-proxy] prefiller=${PREFILLER_HOSTS}:${PREFILLER_PORTS} decoder=${DECODER_HOSTS}:${DECODER_PORTS}"
-    exec python3 "${CUR_DIR}/load_balance_proxy_server_example.py" \
-        --host 0.0.0.0 \
-        --port "${PROXY_PORT}" \
-        --prefiller-hosts ${PREFILLER_HOSTS} \
-        --prefiller-ports ${PREFILLER_PORTS} \
-        --decoder-hosts ${DECODER_HOSTS} \
-        --decoder-ports ${DECODER_PORTS}
-fi
-
 # ---------- 模型权重挂载自检(必做,规避晦涩报错) ----------
 # 若 MODEL_PATH 下无 config.json,vllm/transformers 会把本地路径当作 HuggingFace
 # repo id 处理,报错形如: OSError: Repo id must be in the form 'repo_name' or 'namespace/repo_name'
@@ -154,19 +74,8 @@ if [ ! -f "${MODEL_PATH}/config.json" ]; then
     exit 1
 fi
 
-# ---------- PD 服务角色分支 ----------
-if [ -z "${VLLM_ROLE}" ]; then
-    echo "[ERROR] PD 分离部署必须设置 VLLM_ROLE=proxy|prefill|decode(ModelArts 3 个推理单元分别注入)" >&2
-    exit 1
-fi
-export VLLM_ROLE
-# DATA_PARALLEL_SIZE 按 VLLM_ROLE 切换: prefill=PREFILL_DP_SIZE, decode=DECODE_DP_SIZE
-# (proxy 不运行 vllm serve,DATA_PARALLEL_SIZE 不参与启动命令)
-case "${VLLM_ROLE}" in
-    prefill) DATA_PARALLEL_SIZE="${PREFILL_DP_SIZE}" ;;
-    decode)  DATA_PARALLEL_SIZE="${DECODE_DP_SIZE}" ;;
-    *)       DATA_PARALLEL_SIZE="${PREFILL_DP_SIZE}" ;;
-esac
+# prefill 单元 DATA_PARALLEL_SIZE 固定为 prefill 侧(单实例承载 P 组全部 prefill 工作)
+DATA_PARALLEL_SIZE="${PREFILL_DP_SIZE}"
 export TP_SIZE
 export DATA_PARALLEL_SIZE
 
@@ -178,42 +87,53 @@ if [ -n "${POD_IP:-}" ]; then
     NIC_NAME=$(ifconfig | grep -B1 "${POD_IP}" | grep -o '^\w*')
 fi
 
-# ---------- 节点 master/worker 角色判定 ----------
+# ---------- 节点 master/worker 角色判定(prefill 单元内部) ----------
 # 单副本资源实例数为 1(DP=1)时无 master/worker 区分,直接判 master,跳过
 # get_master_ip.py 调用(无 GLOBAL_RANK_TABLE_FILE_PATH 注入也能跑)。
-# 多实例(DP>1)时调用同目录 get_master_ip.py <group_idx> 从全局 rank table 取 master IP:
+# 多实例(DP>1)时调用同目录 get_master_ip.py 1 从全局 rank table group 1 取 master IP
 #   prefill: get_master_ip.py 1(group 1 第一个 server = P 组 master,其余 = worker)
-#   decode:  get_master_ip.py 2(group 2 第一个 server = D 组 DP 主节点)
 # (官网 V2: D 组 --dp-address 指向 D 组自己的第一个 server,不是 prefill 组的 master)
 # prefill: POD_IP 与 master IP 比较判定角色(相等→master,不等→worker 加 --headless)
-# decode: 所有实例正常启动(不做主从判定,不加 --headless),仅获取 DP 主节点 IP 用于 --data-parallel-address
 MASTER_IP=""
 DP_START_RANK="${DP_START_RANK:-0}"
 WORKER_OPTS=""
 if [ "${DATA_PARALLEL_SIZE:-1}" -gt 1 ] && [ -f "${CUR_DIR}/get_master_ip.py" ]; then
-    if [ "${VLLM_ROLE}" = "prefill" ]; then
-        MASTER_IP=$(PYTHONUNBUFFERED=1 python3 "${CUR_DIR}/get_master_ip.py" 1)
-    elif [ "${VLLM_ROLE}" = "decode" ]; then
-        MASTER_IP=$(PYTHONUNBUFFERED=1 python3 "${CUR_DIR}/get_master_ip.py" 2)
-    fi
+    MASTER_IP=$(PYTHONUNBUFFERED=1 python3 "${CUR_DIR}/get_master_ip.py" 1)
+fi
+# DP_START_RANK 从 rank table group 1 内按 POD_IP 索引推导(平台不按实例注入 DP_START_RANK envs,
+# 默认 0 会使 worker 也以 engine rank 0 启动,与 master 冲突报 EngineCore_DP0 handshake
+# "Did not receive response from front-end process within 5 minutes";PD rank table 含 3 个 group,
+# 须取 group 1 server_list 内的索引,禁用 multi_node 全局索引 --dp-rank)
+if [ "${DATA_PARALLEL_SIZE:-1}" -gt 1 ] && [ -n "${GLOBAL_RANK_TABLE_FILE_PATH:-}" ]; then
+    _dp_rank=$(PYTHONUNBUFFERED=1 python3 -c "
+import json, os
+try:
+    with open(os.getenv('GLOBAL_RANK_TABLE_FILE_PATH')) as f: rt = json.load(f)
+    servers = rt['server_group_list'][1]['server_list']
+    pod_ip = os.getenv('POD_IP', '')
+    for i, s in enumerate(servers):
+        if s.get('server_ip') == pod_ip or s.get('server_id') == pod_ip:
+            print(i); break
+    else:
+        print(0)
+except Exception:
+    print(0)
+" 2>/dev/null || echo 0)
+    case "${_dp_rank}" in
+        ''|*[!0-9]*) _dp_rank=0 ;;
+    esac
+    DP_START_RANK="${_dp_rank}"
 fi
 # PORT 自增(官网 V8: --port = vllm-start-port + 本地 DP rank i,每实例递增)
-# prefill/decode 各自起始端口不同(脚本内按 VLLM_ROLE 内置默认值,无需 envs 注入);
-# DP_RANK 由 ModelArts envs 注入(DP_START_RANK)
-if [ "${VLLM_ROLE}" = "decode" ]; then
-    PORT=$((DECODE_START_PORT + DP_START_RANK))
-else
-    PORT=$((VLLM_START_PORT + DP_START_RANK))
-fi
-# prefill: 按 POD_IP 与 master IP 比较判定主从;decode: 不做主从判定,所有实例正常启动
-if [ "${VLLM_ROLE}" = "decode" ]; then
-    echo "[pd] decode node normal start (POD_IP=${POD_IP:-N/A}, DP_master=${MASTER_IP:-N/A}, no master/worker distinction)"
-elif [ -n "${POD_IP:-}" ] && [ -n "${MASTER_IP}" ] && [ "${POD_IP}" != "${MASTER_IP}" ]; then
-    echo "[pd] Current node is WORKER (POD_IP=${POD_IP}, master=${MASTER_IP}, VLLM_ROLE=${VLLM_ROLE})"
+# prefill 起始端口内置默认值 8080(无需 envs 注入);DP_RANK 从 rank table 推导(见上方)
+PORT=$((VLLM_START_PORT + DP_START_RANK))
+# prefill: 按 POD_IP 与 master IP 比较判定主从(单元内部多实例主从判定)
+if [ -n "${POD_IP:-}" ] && [ -n "${MASTER_IP}" ] && [ "${POD_IP}" != "${MASTER_IP}" ]; then
+    echo "[pd] Current node is WORKER (POD_IP=${POD_IP}, master=${MASTER_IP})"
     # vLLM 0.23.0 默认非 external/hybrid DP LB 模式: worker **必须**追加 --headless
     # (报 RuntimeError: Remote engine N must use --headless unless in external or
     # hybrid dp lb mode);worker 加 --headless 后不监听 API,readiness 探针改探 master /health
-    # (health_check.sh 经 DATA_PARALLEL_SIZE>1 + get_master_ip.py 探 master;禁占位 http server
+    # (health_check_prefill.sh 经 rank table group 1 解析探 master;禁占位 http server
     # 占用 PORT——会与 vLLM --master-port PP/DP 通信冲突,worker 卡在 distributed_init)。
     # vLLM ≥ v0.30.0rc1 启用 external/hybrid DP LB 模式时,worker 禁 --headless(报反向错误);
     # 通过环境变量 DP_LB_MODE=external|hybrid 显式声明模式,worker 不加 --headless。
@@ -222,14 +142,14 @@ elif [ -n "${POD_IP:-}" ] && [ -n "${MASTER_IP}" ] && [ "${POD_IP}" != "${MASTER
         echo "[pd] ${DP_LB_MODE}-dp-lb: worker runs full API server, no --headless"
     else
         echo "[pd] default-dp-lb: worker with --headless (no placeholder http server)"
-        export DATA_PARALLEL_SIZE=2
+        export DATA_PARALLEL_SIZE="${PREFILL_DP_SIZE}"
         WORKER_OPTS="--headless"
     fi
 else
-    echo "[pd] Current node is MASTER (POD_IP=${POD_IP:-N/A}, master=${MASTER_IP:-N/A}, VLLM_ROLE=${VLLM_ROLE})"
+    echo "[pd] Current node is MASTER (POD_IP=${POD_IP:-N/A}, master=${MASTER_IP:-N/A})"
 fi
 
-echo "[pd] master_ip=${MASTER_IP}, local_ip=${POD_IP:-N/A}, nic=${NIC_NAME}, dp_rank=${DP_START_RANK}, VLLM_ROLE=${VLLM_ROLE}, PORT=${PORT}, TP=${TP_SIZE}, DP=${DATA_PARALLEL_SIZE}"
+echo "[pd] master_ip=${MASTER_IP}, local_ip=${POD_IP:-N/A}, nic=${NIC_NAME}, dp_rank=${DP_START_RANK}, PORT=${PORT}, TP=${TP_SIZE}, DP=${DATA_PARALLEL_SIZE}"
 
 # ---------- 多机通信环境变量绑定 ----------
 if [ -n "${POD_IP:-}" ]; then
@@ -248,13 +168,18 @@ export HCCL_BUFFSIZE="${HCCL_BUFFSIZE:-512}"
 export OMP_PROC_BIND="${OMP_PROC_BIND:-false}"
 export OMP_NUM_THREADS="${OMP_NUM_THREADS:-1}"
 # 多机通信超时与就绪容忍(多节点大模型首启慢,需放宽,以官方适配文档为准):
+# 版本注记: vLLM ≥0.34 已不识别 VLLM_RPC_TIMEOUT(启动日志 Unknown vLLM environment variable
+#   警告,无害);旧版本生效,目标镜像为 0.34+ 时可按需移除
 export VLLM_RPC_TIMEOUT="${VLLM_RPC_TIMEOUT:-360000}"
 export VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS="${VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS:-3000}"
 export HCCL_EXEC_TIMEOUT="${HCCL_EXEC_TIMEOUT:-200}"
 export HCCL_CONNECT_TIMEOUT="${HCCL_CONNECT_TIMEOUT:-120}"
 export VLLM_ENGINE_READY_TIMEOUT_S="${VLLM_ENGINE_READY_TIMEOUT_S:-1200}"
-# 950DT 超平面通信(UBC 协议)自动配置,作为镜像无 hixl 自动生成功能时的兜底
-export ASCEND_LOCAL_COMM_RES="${ASCEND_LOCAL_COMM_RES:-{\"version\":\"1.3\"}}"
+# A5(950 系列)超平面通信(UBC 协议)自动配置,作为镜像无 hixl 自动生成功能时的兜底;
+# 仅 A5 导出——A2/A3 走 RoCE 无 UB 链路,非 A5 芯片注入 A5 通信资源配置会干扰 HCCL 建链
+case "${CHIP_MODEL}" in
+    950DT|950PR|950) export ASCEND_LOCAL_COMM_RES="${ASCEND_LOCAL_COMM_RES:-{\"version\":\"1.3\"}}" ;;
+esac
 
 # ---------- RDMA 驱动库加载 ----------
 # 容器内缺失/版本不匹配的 HRN5 RDMA 驱动库会致 HCCL 初始化 RDMA 失败
@@ -431,10 +356,8 @@ print(data.get("topo_file_path", ""))
     echo "[hixlep] 生成完成,endpoint 文件数: $(ls "${HIXLEP_PATH}"/ub_endpoint_npu_*.json 2>/dev/null | wc -l)"
 }
 
-# PD 分离角色必触发(P↔D 跨卡 UB 通信)
-if [ "${VLLM_ROLE}" = "prefill" ] || [ "${VLLM_ROLE}" = "decode" ]; then
-    generate_hixlep
-fi
+# PD 分离 prefill 必触发(P↔D 跨卡 UB 通信)
+generate_hixlep
 
 # ---------- 模型特有参数(bash 数组,JSON 用单引号包裹) ----------
 # 必须用数组: 字符串展开会丢失 JSON 引号导致 argparse 报错
@@ -443,6 +366,8 @@ fi
 #   所有节点共享此数组,worker 会与自动追加的 --headless 冲突导致 vllm 校验崩溃
 MODEL_ARGS=(
     # 在此追加模型文档要求的参数(见上方示例)
+    # 并发/批参数建议引用变量(H28 MoE 通信窗口预算按 MAX_NUM_SEQS/HCCL_BUFFSIZE 变量估算):
+    #   --max-num-seqs "${MAX_NUM_SEQS}"
 )
 
 # 追加的普通参数(空格分隔,勿含 JSON;JSON 参数请直接加进上面的数组)
@@ -483,18 +408,14 @@ if [ "${HAS_QUANT_ARG}" -eq 0 ] && [ -f "${QUANT_DESC}" ]; then
 fi
 
 # PD 专用 kv-transfer-config(MooncakeConnectorV1,P↔D KV cache 经 UB 传输)
-# kv_role: prefill=kv_producer / decode=kv_consumer,由 VLLM_ROLE 决定
+# kv_role: prefill 固定 kv_producer
 # kv_port: prefill/decode 各自监听端口需不同;需避开 Mooncake AscendDirectTransport 随机端口范围
 #   [20000, 20000 + npu_per_node × 1000): 8 卡 → ≥28000;16 卡 → ≥36000(官网 F4)
-KV_PORT="${KV_PORT:-36000}"
-if [ "${VLLM_ROLE}" = "prefill" ]; then
-    KV_ROLE="kv_producer"
-else
-    KV_ROLE="kv_consumer"
-fi
-if [ "${KV_PORT}" = "36000" ] && [ "${VLLM_ROLE}" = "decode" ]; then
-    KV_PORT="36100"
-fi
+# 推荐直接取 ≥40000 高非常用段: 实测 hostNetwork 下 pod 与节点其他进程共享端口空间,
+#   3xxxx 段曾出现 kv_port+13=36013 被带外进程占用(单 rank Mooncake 线程 ZMQ Address already in
+#   use → 实例崩溃,且同配置对照实例成功,属间歇性冲突),高段可显著降低碰撞概率
+KV_PORT="${KV_PORT:-40000}"
+KV_ROLE="kv_producer"
 # kv-transfer-config JSON 单独拼装(数组传参时整体作为一个 argv 元素)
 # kv_connector_extra_config.{prefill,decode}.{tp_size,dp_size} 必须与各角色 vLLM 引擎
 # 的 --tensor-parallel-size / --data-parallel-size 一致(描述该角色 KV cache 分片方式):
@@ -504,49 +425,39 @@ fi
 KV_TRANSFER_CONFIG="{\"kv_connector\": \"MooncakeConnectorV1\", \"kv_role\": \"${KV_ROLE}\", \"kv_port\": \"${KV_PORT}\", \"kv_buffer_device\": \"npu\", \"kv_connector_extra_config\": {\"prefill\": {\"dp_size\": ${PREFILL_DP_SIZE}, \"tp_size\": ${TP_SIZE}}, \"decode\": {\"dp_size\": ${DECODE_DP_SIZE}, \"tp_size\": ${TP_SIZE}}, \"ascend_local_comm_res_path\": \"${HIXLEP_PATH}\"}}"
 PD_ARGS=(--kv-transfer-config "${KV_TRANSFER_CONFIG}")
 
-# ---------- decode(kv_consumer)启动前等待 prefill group master API 就绪 ----------
-# ModelArts 各推理单元并发启动,平台不保证单元先后顺序,prefill(大权重加载慢)常晚于
-# decode 就绪;decode 的 KV consumer 传输引擎在 prefill(kv_producer)未就绪时 warmup
-# 崩溃(实测 v0.30.0 GLM-5.3 950DT 1P1D: decode 早于 prefill 就绪,warmup 阶段
-# npu_moe_distribute_dispatch_v2 报 error code 561000);等待 group 1 master(暴露 API,
-# 监听 VLLM_START_PORT)的 /health 就绪对齐官网"先 P 后 D 最后 Proxy"启动顺序;
-# WAIT_PREFILL_TIMEOUT=0 跳过等待(单位秒,默认 3600),超时 exit 1 快速失败
-if [ "${VLLM_ROLE}" = "decode" ] && [ "${WAIT_PREFILL_TIMEOUT:-3600}" != "0" ] \
-    && [ -n "${GLOBAL_RANK_TABLE_FILE_PATH:-}" ] && [ -f "${CUR_DIR}/get_master_ip.py" ]; then
-    _pf_ip=$(PYTHONUNBUFFERED=1 python3 "${CUR_DIR}/get_master_ip.py" 1)
-    if [ -n "${_pf_ip}" ]; then
-        _w_waited=0
-        until curl -sf --max-time 5 "http://${_pf_ip}:${VLLM_START_PORT}/health" >/dev/null 2>&1; do
-            if [ "${_w_waited}" -ge "${WAIT_PREFILL_TIMEOUT:-3600}" ]; then
-                echo "[ERROR] 等待 prefill master(${_pf_ip}:${VLLM_START_PORT}/health)就绪超时(${WAIT_PREFILL_TIMEOUT}s),decode 退出" >&2
-                exit 1
-            fi
-            sleep 10
-            _w_waited=$((_w_waited + 10))
-        done
-        echo "[pd] prefill master(${_pf_ip}) /health 已就绪(等待 ${_w_waited}s),启动 decode"
-    fi
-fi
-
-# ---------- 启动 vllm-ascend OpenAI 兼容服务(PD 角色实例) ----------
+# ---------- 启动 vllm-ascend OpenAI 兼容服务(PD prefill 角色实例) ----------
 # 不同模型的参数(如 --quantization, --dtype, --trust-remote-code)以
 # vllm-ascend 官方模型适配文档为准;同一模型在不同芯片型号(910B/910C/310P)
 # 与不同卡数下的参数也可能不同,请按目标资源规格从适配文档核对后,
 # 将模型特有参数追加到上方 MODEL_ARGS 数组中
 #
-# 无条件传 --data-parallel-* 参数(对齐 A2 成功脚本): DP=1 时也传
-# --data-parallel-size 1 --data-parallel-address "${MASTER_IP}"(空字符串),
-# vLLM 内部按 DP=1 走单实例退化,master/worker 判定由 POD_IP/MASTER_IP 比较决定。
+# DP=1 时不传 --data-parallel-* 五参数(vLLM 0.32.0 EngineArgs 按 start_rank is not None
+# 推断 hybrid LB,size_local=1 时自动切 external LB,而 external LB 要求 dp>1 →
+# pydantic 崩溃 data_parallel_external_lb can only be set when data_parallel_size > 1;
+# ≤0.23.0 用 truthy 判断使 start-rank 0 恰好不触发,0.32.0 起 DP=1 传即崩,DP>1 才传。
+# 组内 rank 0 头实例(API 节点)省略 --data-parallel-start-rank: vLLM 对"start_rank
+# 已设且非 headless"的节点推断 external/hybrid LB,dp_local=1 时自动切 external LB,
+# 远端 --headless 引擎被拒(RuntimeError: Remote engine N must not use --headless
+# in external or hybrid dp lb mode);省略时自动推断 rank 0 并保留内部 DP LB,
+# 仅 rank>0 的 headless 节点显式设置。
+DP_ARGS=()
+if [ "${DATA_PARALLEL_SIZE:-1}" -gt 1 ]; then
+    DP_ARGS=(
+        --data-parallel-size "${DATA_PARALLEL_SIZE}"
+        --data-parallel-size-local "${DATA_PARALLEL_SIZE_LOCAL}"
+        --data-parallel-address "${MASTER_IP}"
+        --data-parallel-rpc-port "${DATA_PARALLEL_RPC_PORT}"
+    )
+    if [ "${DP_START_RANK:-0}" -gt 0 ]; then
+        DP_ARGS+=(--data-parallel-start-rank "${DP_START_RANK}")
+    fi
+fi
 exec vllm serve "${MODEL_PATH}" \
     --host 0.0.0.0 \
     --port "${PORT}" \
     --served-model-name "${MODEL_NAME}" \
     --tensor-parallel-size "${TP_SIZE}" \
-    --data-parallel-size "${DATA_PARALLEL_SIZE}" \
-    --data-parallel-size-local "${DATA_PARALLEL_SIZE_LOCAL}" \
-    --data-parallel-start-rank "${DP_START_RANK}" \
-    --data-parallel-address "${MASTER_IP}" \
-    --data-parallel-rpc-port "${DATA_PARALLEL_RPC_PORT}" \
+    "${DP_ARGS[@]}" \
     --max-model-len "${MAX_MODEL_LEN}" \
     --gpu-memory-utilization "${GPU_MEM_UTIL}" \
     --dtype "${DTYPE}" \

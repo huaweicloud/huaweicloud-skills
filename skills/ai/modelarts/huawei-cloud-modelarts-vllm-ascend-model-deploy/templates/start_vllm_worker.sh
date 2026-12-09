@@ -1,6 +1,6 @@
 #!/bin/bash
-# vllm-ascend 多实例启动模板(实例数 N>1:跨节点 TP/DP 或单节点多实例;副本数 R 由部署副本数承载)
-# master/worker 经 get_master_ip.py 0 读 rank table group 0 判定;worker 追加 --headless
+# vllm-ascend 多机部署 worker 专用启动模板(multi_node 形态 worker 推理单元,count=N-1,默认追加 --headless)
+# master/worker 经 get_master_ip.py 0 读 rank table group 0 判定;master 单元使用 start_vllm_master.sh
 
 set -e
 
@@ -17,8 +17,8 @@ ASCEND_RT_VISIBLE_DEVICES="${ASCEND_RT_VISIBLE_DEVICES:-0,1,2,3,4,5,6,7}"
 
 # 张量并行度 = 每台推理单元使用的 NPU 卡数(与部署时单副本资源实例数一致)
 TENSOR_PARALLEL_SIZE="${TENSOR_PARALLEL_SIZE:-8}"
-# 数据并行总数 = rank table 节点数动态推导(ModelArts multi_node 不注入 DP_SIZE envs,
-# 与 PD 分离不同;硬编码不符会致 worker 启动 engine rank 与 master 冲突,
+# 数据并行总数 = rank table 节点数动态推导(平台不按实例注入 DP_SIZE/DP_START_RANK envs,
+# multi_node 与 PD 均须从 rank table 推导;硬编码不符会致 worker 启动 engine rank 与 master 冲突,
 # vLLM 报 "HELLO message from remote engine 0, expected it to be local")
 DP_SIZE_DEFAULT="$(PYTHONUNBUFFERED=1 python3 "${CUR_DIR}/get_master_ip.py" --dp-size 2>/dev/null || echo 1)"
 DATA_PARALLEL_SIZE="${DATA_PARALLEL_SIZE:-${DP_SIZE_DEFAULT:-1}}"
@@ -87,9 +87,6 @@ fi
 # 调用同目录 get_master_ip.py 0 从全局 rank table group 0 取 master IP
 # (master 推理单元实例数只能为 1,group 0 只有 1 个 server);
 # get_master_ip.py 内部轮询等待 status=completed。
-# POD_IP 与 master_ip 比较判定角色:
-#   相等 → master 节点,提供 API 服务
-#   不等 → worker 节点,是否追加 --headless 取决于 DP LB 模式(见下)
 MASTER_IP=""
 DP_START_RANK=0
 if [ "${DATA_PARALLEL_SIZE:-1}" -gt 1 ] && [ -f "${CUR_DIR}/get_master_ip.py" ]; then
@@ -97,26 +94,22 @@ if [ "${DATA_PARALLEL_SIZE:-1}" -gt 1 ] && [ -f "${CUR_DIR}/get_master_ip.py" ];
     DP_START_RANK=$(PYTHONUNBUFFERED=1 python3 "${CUR_DIR}/get_master_ip.py" --dp-rank 2>/dev/null || echo 0)
 fi
 
+# worker 单元恒为 worker(角色由单元分配取代运行时判定,本脚本无 master 分支)
+echo "[multi_node] Current node is WORKER (POD_IP=${POD_IP}, master=${MASTER_IP})"
+# vLLM 0.23.0 默认非 external/hybrid DP LB 模式: worker **必须**追加 --headless
+# (报 RuntimeError: Remote engine N must use --headless unless in external or
+# hybrid dp lb mode);worker 加 --headless 后不监听 API,readiness 探针改探 master /health
+# (health_check_worker.sh 经 rank table group 0 解析探 master;禁占位 http server
+# 占用 8080——会与 vLLM --master-port DP 通信冲突,worker 卡在 distributed_init)。
+# vLLM ≥ v0.30.0rc1 启用 external/hybrid DP LB 模式时,worker 禁 --headless(报反向错误);
+# 通过环境变量 DP_LB_MODE=external|hybrid 显式声明模式,worker 不加 --headless。
 WORKER_OPTS=""
-if [ -n "${POD_IP:-}" ] && [ -n "${MASTER_IP}" ] && [ "${POD_IP}" != "${MASTER_IP}" ]; then
-    echo "[multi_node] Current node is WORKER (POD_IP=${POD_IP}, master=${MASTER_IP})"
-    # vLLM 0.23.0 默认非 external/hybrid DP LB 模式: worker **必须**追加 --headless
-    # (报 RuntimeError: Remote engine N must use --headless unless in external or
-    # hybrid dp lb mode);worker 加 --headless 后不监听 API,readiness 探针改探 master /health
-    # (health_check.sh 经 DATA_PARALLEL_SIZE>1 + get_master_ip.py 探 master;禁占位 http server
-    # 占用 8080——会与 vLLM --master-port DP 通信冲突,worker 卡在 distributed_init)。
-    # vLLM ≥ v0.30.0rc1 启用 external/hybrid DP LB 模式时,worker 禁 --headless(报反向错误);
-    # 通过环境变量 DP_LB_MODE=external|hybrid 显式声明模式,worker 不加 --headless。
-    DP_LB_MODE="${DP_LB_MODE:-none}"
-    if [ "${DP_LB_MODE}" = "external" ] || [ "${DP_LB_MODE}" = "hybrid" ]; then
-        echo "[multi_node] ${DP_LB_MODE}-dp-lb: worker runs full API server, no --headless"
-    else
-        echo "[multi_node] default-dp-lb: worker with --headless (no placeholder http server)"
-        export DATA_PARALLEL_SIZE=2
-        WORKER_OPTS="--headless"
-    fi
+DP_LB_MODE="${DP_LB_MODE:-none}"
+if [ "${DP_LB_MODE}" = "external" ] || [ "${DP_LB_MODE}" = "hybrid" ]; then
+    echo "[multi_node] ${DP_LB_MODE}-dp-lb: worker runs full API server, no --headless"
 else
-    echo "[multi_node] Current node is MASTER (POD_IP=${POD_IP:-N/A}, master=${MASTER_IP:-N/A})"
+    echo "[multi_node] default-dp-lb: worker with --headless (no placeholder http server)"
+    WORKER_OPTS="--headless"
 fi
 
 echo "[multi_node] master_ip=${MASTER_IP}, local_ip=${POD_IP:-N/A}, nic=${NIC_NAME}, dp_rank=${DP_START_RANK}, TP=${TENSOR_PARALLEL_SIZE}, DP=${DATA_PARALLEL_SIZE}"
@@ -149,8 +142,11 @@ export VLLM_ENGINE_READY_TIMEOUT_S="${VLLM_ENGINE_READY_TIMEOUT_S:-1200}"
 # export CPU_AFFINITY_CONF="${CPU_AFFINITY_CONF:-1}"
 # export VLLM_USE_V1="${VLLM_USE_V1:-1}"
 # export LD_PRELOAD=<jemalloc_library_path>  # e.g. /usr/lib/.../libjemalloc shared library
-# 950DT 超平面通信(UBC 协议)自动配置,作为镜像无 hixl 自动生成功能时的兜底
-export ASCEND_LOCAL_COMM_RES="${ASCEND_LOCAL_COMM_RES:-{\"version\":\"1.3\"}}"
+# A5(950 系列)超平面通信(UBC 协议)自动配置,作为镜像无 hixl 自动生成功能时的兜底;
+# 仅 A5 导出——A2/A3 走 RoCE 无 UB 链路,非 A5 芯片注入 A5 通信资源配置会干扰 HCCL 建链
+case "${CHIP_MODEL}" in
+    950DT|950PR|950) export ASCEND_LOCAL_COMM_RES="${ASCEND_LOCAL_COMM_RES:-{\"version\":\"1.3\"}}" ;;
+esac
 
 # ---------- RDMA 驱动库加载 ----------
 # 容器内缺失/版本不匹配的 HRN5 RDMA 驱动库会致 HCCL 初始化 RDMA 失败
@@ -191,7 +187,7 @@ generate_hixlep() {
     fi
     # 仅 A5(950DT/950PR/950) UB 超平面通信需要 hixlep;A2(910B)/A3(910C) 走 RoCE,跳过
     case "${CHIP_MODEL}" in
-        950DT|950PR|950|"") ;;
+        950DT|950PR|950) ;;
         *) echo "[hixlep] CHIP_MODEL=${CHIP_MODEL} 非 A5 系列,跳过 hixlep 生成"; return 0 ;;
     esac
     # 无 UB 通信跳过: TP=1(无跨卡 TP) 且 DP=1(无跨节点 DP) 时无任何超平面通信
@@ -338,9 +334,8 @@ generate_hixlep
 
 # ---------- 模型特有参数(bash 数组,JSON 用单引号包裹) ----------
 # 必须用数组: 字符串展开会丢失 JSON 引号导致 argparse 报错
-# ⚠️ 角色专属参数(仅 master 命令有、worker 命令没有,如 --api-server-count /
-#   --nnodes / --node-rank / --master-addr / --master-port)禁止加入此数组——
-#   所有节点共享此数组,worker 会与自动追加的 --headless 冲突导致 vllm 校验崩溃
+# 本脚本仅 worker 单元运行,worker 专属参数 --headless 由 WORKER_OPTS 自动追加;
+# master 专属参数(--api-server-count 等)与 --headless 冲突,禁止加入此数组
 MODEL_ARGS=(
     # 在此追加模型文档要求的参数(见上方示例)
 )
@@ -383,20 +378,27 @@ if [ "${HAS_QUANT_ARG}" -eq 0 ] && [ -f "${QUANT_DESC}" ]; then
     echo "      量化版权重不启用 ascend 量化路径会精度退化,核对模型文档是否应加 --quantization ascend" >&2
 fi
 
-# ---------- 启动 vllm-ascend OpenAI 兼容服务(多节点) ----------
-# 无条件传 --data-parallel-* 参数(对齐 A2 成功脚本): DP=1 时也传
-# --data-parallel-size 1 --data-parallel-address "${MASTER_IP}"(空字符串),
-# vLLM 内部按 DP=1 走单实例退化,master/worker 判定由 POD_IP/MASTER_IP 比较决定。
+# ---------- 启动 vllm-ascend OpenAI 兼容服务(多节点 worker) ----------
+# DP=1 时不传 --data-parallel-* 五参数(vLLM 0.32.0 EngineArgs 按 start_rank is not None
+# 推断 hybrid LB,size_local=1 时自动切 external LB,而 external LB 要求 dp>1 →
+# pydantic 崩溃 data_parallel_external_lb can only be set when data_parallel_size > 1;
+# ≤0.23.0 用 truthy 判断使 start-rank 0 恰好不触发,0.32.0 起 DP=1 传即崩,DP>1 才传。
+DP_ARGS=()
+if [ "${DATA_PARALLEL_SIZE:-1}" -gt 1 ]; then
+    DP_ARGS=(
+        --data-parallel-size "${DATA_PARALLEL_SIZE}"
+        --data-parallel-size-local "${DATA_PARALLEL_SIZE_LOCAL}"
+        --data-parallel-start-rank "${DP_START_RANK}"
+        --data-parallel-address "${MASTER_IP}"
+        --data-parallel-rpc-port "${DATA_PARALLEL_RPC_PORT}"
+    )
+fi
 exec vllm serve "${MODEL_PATH}" \
     --host 0.0.0.0 \
     --port "${PORT}" \
     --served-model-name "${MODEL_NAME}" \
     --tensor-parallel-size "${TENSOR_PARALLEL_SIZE}" \
-    --data-parallel-size "${DATA_PARALLEL_SIZE}" \
-    --data-parallel-size-local "${DATA_PARALLEL_SIZE_LOCAL}" \
-    --data-parallel-start-rank "${DP_START_RANK}" \
-    --data-parallel-address "${MASTER_IP}" \
-    --data-parallel-rpc-port "${DATA_PARALLEL_RPC_PORT}" \
+    "${DP_ARGS[@]}" \
     --max-model-len "${MAX_MODEL_LEN}" \
     --max-num-batched-tokens "${MAX_NUM_BATCHED_TOKENS}" \
     --gpu-memory-utilization "${GPU_MEM_UTIL}" \

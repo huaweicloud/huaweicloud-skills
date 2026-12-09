@@ -3,7 +3,7 @@
 """从全局 rank table 获取 master IP。
 
 从 GLOBAL_RANK_TABLE_FILE_PATH 指向的 rank table JSON 读取:
-  - 默认(group_idx=0): 输出 group 0 第一个 server IP(多机部署 master / PD 分离 proxy)
+  - 默认(group_idx=0): 输出 group 0 第一个 server IP(多机部署 master / PD 分离 routeserver)
   - group_idx=1: 输出 group 1 第一个 server IP(PD 分离 prefill 组 master)
   - group_idx=2: 输出 group 2 第一个 server IP(PD 分离 decode 组 master)
 
@@ -55,7 +55,7 @@ def get_master_ip(group_idx=0):
     - 多机部署: group_idx=0(server_group_list[0]['server_list'][0] = master IP)
       master 推理单元实例数只能为 1,group 0 只有 1 个 server
     - PD 分离部署:
-      - proxy(group 0): 实例数只能为 1,通过源码获取 masterIp(group_idx=0)
+      - routeserver(group 0): 实例数只能为 1,通过源码获取 masterIp(group_idx=0)
       - prefill(group 1): 多实例场景下需要主从结构
         server_group_list[1]['server_list'][0] = master,其余为 worker
       - decode(group 2): 多实例场景下需要主从结构
@@ -77,8 +77,8 @@ def get_dp_start_rank():
     """根据 POD_IP 在 rank table 中匹配当前节点的 data-parallel start rank。
 
     multi_node 形态每节点 1 个实例,按 rank table 全局遍历序号取 rank
-    (master=0, worker=1/2/...)。ModelArts multi_node 不注入 DP_START_RANK
-    envs(与 PD 分离不同),必须从 rank table 动态推导;硬编码 0 会导致 worker
+    (master=0, worker=1/2/...)。平台不按实例注入 DP_START_RANK
+    envs(multi_node 与 PD 同),必须从 rank table 动态推导;硬编码 0 会导致 worker
     也启动 engine rank 0,与 master 冲突,vLLM 报 "HELLO message from remote
     engine 0, expected it to be local"。未匹配时回退为 0(master 节点)。
     """

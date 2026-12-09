@@ -2,27 +2,27 @@
 
 本文件支撑 SKILL.md 步骤 1.2"确定部署形式"。核心原则:**以 vllm-ascend 模型适配文档/社区方案为准,结合模型规模与可用硬件判断,最终由用户确认**。禁止脱离文档凭经验猜部署形式。
 
-**收敛为 3 种**(单机部署 / 多机部署 / PD 分离部署),统一**单部署单元**承载(多机部署为同一部署单元内 2 个推理单元 master+worker;PD 分离为同一部署单元内 3 个推理单元 proxy+prefill+decode;单机为 1 个推理单元 master)。副本数(单副本/多副本)由"用户可靠性需求"在步骤 1.2c 决策,不再独立枚举场景。
+**收敛为 3 种**(单机部署 / 多机部署 / PD 分离部署),统一**单部署单元**承载(多机部署为同一部署单元内 2 个推理单元 master+worker;PD 分离为同一部署单元内 3 个推理单元 routeserver+prefill+decode;单机为 1 个推理单元 master)。副本数(单副本/多副本)由"用户可靠性需求"在步骤 1.2c 决策,不再独立枚举场景。
 
-> **核心规范(强制,官网+ModelArts 平台约束)**: 部署的第一推理单元(group 0 / `unit_configs[0]`)**不能**出现 worker 或 decode 启动的实例——ModelArts 在线服务所有请求都发送到 group 0,worker/decode 不具备接受请求功能。`unit_configs[0]` 必须是: 单机=master / 多机=master(实例数=1,不加 --headless) / PD 分离=proxy(**专属池 0 卡自定义规格 custom_spec card=0;公共池预置 CPU 规格 vcpus≥4/16GB**,运行 `load_balance_proxy_server_example.py`)。
+> **核心规范(强制,官网+ModelArts 平台约束)**: 部署的第一推理单元(group 0 / `unit_configs[0]`)**不能**出现 worker 或 decode 启动的实例——ModelArts 在线服务所有请求都发送到 group 0,worker/decode 不具备接受请求功能。`unit_configs[0]` 必须是: 单机=master / 多机=master(实例数=1,不加 --headless) / PD 分离=routeserver(**专属池 0 卡自定义规格 custom_spec card=0;公共池预置 CPU 规格 vcpus≥4/16GB**,运行 RouteServer 单例(singleton/PD/pipeline 引擎))。
 
 ## 一、3 种部署形式对比(基础概念)
 
 | 维度 | 单机部署(single) | 多机部署(multi_node) | PD 分离部署(pd) |
 |------|---------------|-------------------|-------------|
-| 推理单元数 | 1(master) | 2(master + worker) | **3**(proxy + prefill + decode) |
+| 推理单元数 | 1(master) | 2(master + worker) | **3**(routeserver + prefill + decode) |
 | data-parallel-size N | N=1 | N>1 | prefill/decode 各自 dp_size(官网 dp_size = 总卡数/tp_size;**实例规格 npu=每实例单节点内所有并行度乘积 TP×PCP 或 TP×DCP,非仅 TP**) |
-| 节点数 | ceil(TP_SIZE / 单节点卡数) | ceil(TP_SIZE × N / 单节点卡数) | prefill 节点数 + decode 节点数(各角色节点数 = ceil(各角色总卡数 / 单节点卡数);PP/DP 多节点时 = 跨节点数;**proxy 不额外占 NPU 卡/节点**(专属池 `custom_spec card=0`;公共池预置 CPU 规格,语义一致),平台自动调度到 P/D 已有节点共享 CPU/内存,不影响其他任务使用卡) |
-| 并行方式 | TP ≤ 单节点卡数 | master+worker 主从结构,master 实例数=1,worker 实例数=N-1,经 rank table group 0 判定 | prefill/decode 各自独立 vLLM 实例,各组内 TP;proxy 独立 HTTP 代理 |
-| KV Cache | 实例内 | 实例内 | prefill↔decode 经 Mooncake KV 传输;proxy 不参与 KV |
+| 节点数 | ceil(TP_SIZE / 单节点卡数) | ceil(TP_SIZE × N / 单节点卡数) | prefill 节点数 + decode 节点数(各角色节点数 = ceil(各角色总卡数 / 单节点卡数);PP/DP 多节点时 = 跨节点数;**routeserver 不额外占 NPU 卡/节点**(专属池 `custom_spec card=0`;公共池预置 CPU 规格,语义一致),平台自动调度到 P/D 已有节点共享 CPU/内存,不影响其他任务使用卡) |
+| 并行方式 | TP ≤ 单节点卡数 | master+worker 主从结构,master 实例数=1,worker 实例数=N-1,经 rank table group 0 判定 | prefill/decode 各自独立 vLLM 实例,各组内 TP;routeserver 运行 RouteServer 单例(调度/健康检查/指标/追踪) |
+| KV Cache | 实例内 | 实例内 | prefill↔decode 经 Mooncake KV 传输;routeserver 不参与 KV |
 | 部署单元 | 1 | 1 | 1 |
-| 角色注入 | 无 | master/worker 经 `get_master_ip.py 0` 读 group 0 判定(worker 加 --headless) | **`VLLM_ROLE=proxy\|prefill\|decode`**(3 个推理单元分别注入;PORT 脚本内置默认值);prefill 经 `get_master_ip.py 1` 读 group 1 判定主从;decode 经 `get_master_ip.py 2` 读 group 2 获取 D 组 DP 主节点 IP |
-| 模板 | `start_vllm.single.sh` | `start_vllm.multi_node.sh` | `start_vllm.pd.sh` + `load_balance_proxy_server_example.py` |
-| 通信依赖 | 无 | 跨实例 HCCL/DP(跨节点经网卡/RoCE) | P↔D KV 经 Mooncake/UB 传输;proxy HTTP 负载均衡 |
+| 角色注入 | 无 | master/worker 单元各运行专用脚本 start_vllm_master.sh/start_vllm_worker.sh(无需注入 envs);worker 分支加 --headless | cmd 各自指向专用脚本(start_vllm_routeserver.sh/start_vllm_prefill.sh/start_vllm_decode.sh,无需注入 envs;PORT 脚本内置默认值);prefill 经 `get_master_ip.py 1` 读 group 1 判定单元内主从;decode 经 `get_master_ip.py 2` 读 group 2 获取 D 组 DP 主节点 IP |
+| 模板 | `start_vllm_single.sh` | `start_vllm_master.sh` + `start_vllm_worker.sh` | `start_vllm_routeserver.sh` + `start_vllm_prefill.sh` + `start_vllm_decode.sh`(routeserver 单元使用 RouteServer 镜像,二进制由镜像提供) |
+| 通信依赖 | 无 | 跨实例 HCCL/DP(跨节点经网卡/RoCE) | P↔D KV 经 Mooncake/UB 传输;routeserver HTTP 负载均衡 |
 | 复杂度/成本 | 最低 | 中 | 最高 |
-| 启动顺序 | 单实例直启 | master 先启,worker 后启 | **先 prefill 后 decode 最后 proxy**(官网 V9) |
+| 启动顺序 | 单实例直启 | master 先启,worker 后启 | **先 prefill 后 decode 最后 routeserver**(官网 V9) |
 
-> **官网证据**: PD 分离三类角色(proxy + prefiller + decoder)源自 vllm-ascend 官网 `pd_disaggregation_mooncake_multi_node.html` / `pd_disaggregation_mooncake_single_node.html`;proxy 是独立 HTTP 代理进程(`load_balance_proxy_server_example.py`)，不运行 vllm serve,不消耗 NPU 卡;**ModelArts 证据**: server_group_list group 0 = 流量入口,凡是对外提供 API 的角色(master、proxy)必须落在 group 0(内网《ModelArts 上多机多角色部署》)。
+> **官网证据**: PD 分离三类角色(routeserver + prefiller + decoder)源自 vllm-ascend 官网 `pd_disaggregation_mooncake_multi_node.html` / `pd_disaggregation_mooncake_single_node.html`;routeserver 是 RouteServer 单例进程(singleton 集群模式,内置调度/健康检查/指标/追踪,多副本选主预留),不运行 vllm serve,不消耗 NPU 卡;**ModelArts 证据**: server_group_list group 0 = 流量入口,凡是对外提供 API 的角色(master、routeserver)必须落在 group 0(内网《ModelArts 上多机多角色部署》)。
 
 ## 二、3 形式 × 副本数 R × 实例数 N 配置速查
 
@@ -32,7 +32,7 @@
 |------|-----------|--------------------------------|----------------------------------|------|
 | **single** | 1(master) | N=1(固定,单实例不可调) | R(默认 1,用户选) | `single` |
 | **multi_node** | 2(master + worker) | master 单元 count=1;worker 单元 count=N-1(N=data-parallel-size,用户选) | R(默认 1,用户选) | `multi_node` |
-| **pd** | 3(proxy + prefill + decode) | proxy 单元 count=1;prefill 单元 count=跨节点数(PP 节点数或 DP 节点数,以文档为准);decode 单元 count=跨节点数(DP 节点数);实例规格 npu=每实例单节点内所有并行度乘积(TP×PCP 或 TP×DCP) | R(默认 1,用户选) | `pd` |
+| **pd** | 3(routeserver + prefill + decode) | routeserver 单元 count=1;prefill 单元 count=跨节点数(PP 节点数或 DP 节点数,以文档为准);decode 单元 count=跨节点数(DP 节点数);实例规格 npu=每实例单节点内所有并行度乘积(TP×PCP 或 TP×DCP) | R(默认 1,用户选) | `pd` |
 
 ## 三、ModelArts 部署关键概念(决策必备)
 
@@ -41,7 +41,7 @@
 | **部署单元 group_configs[].count(副本数)** | 多副本(可靠性) | 用户要求可靠性时 | 副本数>1 即多副本,平台内置流量分发;一个副本即一个独立 TP 域。**默认 1(单副本)** |
 | **推理单元 unit_configs[].count(实例数)** | 单副本实例数 | multi_node / | 单副本内多实例承载实例数 N(单副本资源实例数为多,N≥1;跨节点场景 N≥2 对应跨节点数,单节点多实例场景 N>1 同节点多实例);PD 分离两单元各 count 为每角色实例数 N(节点数按 2×TP×N 动态推导) |
 | **超节点亲和组实例数** | 多实例 TP 亲和 | multi_node / | 多实例必须配置 = N(副本内实例数),确保多实例调度到同一超节点(否则报业务错误);单节点多实例 N=1 也需配置 |
-| **VLLM_ROLE 注入** | PD 角色区分 | **仅 pd(PD 分离)** | 同一部署单元内 3 个推理单元分别注入 `VLLM_ROLE=proxy\|prefill\|decode`(PORT 已在脚本内按角色内置默认值 proxy=8080/prefill=8080/decode=7100,无需注入) |
+| **角色区分** | 无 | 无(cmd 按单元名指向专用脚本) | **pd 无需注入 envs**(cmd 按单元名指向 start_vllm_<role>.sh,PORT 已在脚本内按角色内置默认值) |
 | **单元实例规格(N 卡)** | 副本内 TP | 全部 | 单副本内的卡数规格,决定副本内 TP 上限 |
 
 > **重要**: ModelArts 在线服务单服务最大昇腾卡规模 384 卡,单个在线服务最多 5 个部署单元。详见 ModelArts 官方约束与限制。
@@ -66,7 +66,7 @@
 
 ### 4.5 文档拓扑 vs skill 标准模板能力判定(强制,违反=硬套模板必崩)
 
-skill 标准 PD 模板(`templates/start_vllm.pd.sh`)预置能力: **单实例 prefill + MooncakeConnectorV1** + decode DP 多实例 + proxy。部分实验性模型(如 Kimi K3.1 Pro)文档 PD 拓扑超出此能力,需定制适配。
+skill 标准 PD 模板(`templates/start_vllm_prefill.sh`/`start_vllm_decode.sh`/`start_vllm_routeserver.sh`)预置能力
 
 **判定标准(任一命中即"超出模板能力")**:
 - 文档 PD 启动命令含 `--pipeline-parallel-size >1`(PP 多节点,Prefill 跨多节点)
@@ -76,14 +76,14 @@ skill 标准 PD 模板(`templates/start_vllm.pd.sh`)预置能力: **单实例 pr
 
 **超出能力时的处理流程**:
 1. **1.2a 前 AskUserQuestion 披露**: "该模型文档拓扑(PP/PCP/DCP 多节点并行 + MooncakeConnectorV2)超出 skill 标准 PD 模板能力(单实例 prefill + V1),需基于文档脚本定制适配"
-2. **3.2 基于文档脚本定制** `start_vllm.sh`(**不套用 skill PD 模板**): PD 三角色分支 + 完整 kv-transfer-config(含 `pp_size/pcp_size/dcp_size`)+ 文档参数(MooncakeConnectorV2/`VLLM_USE_V2_MODEL_RUNNER=1` 等)
+2. **3.2 基于文档脚本定制** 统一 `start_vllm.sh`(**不套用 skill PD 模板**): PD 三角色分支(VLLM_ROLE)+ 完整 kv-transfer-config(含 `pp_size/pcp_size/dcp_size`)+ 文档参数(MooncakeConnectorV2/`VLLM_USE_V2_MODEL_RUNNER=1` 等);**部署时必须经 `--role-extra-json` 逐单元覆盖 cmd 与 envs(标准单元名默认 cmd 指向角色专用脚本,定制统一脚本场景 cmd 会 404)**
 3. **实例规格推导**: flavor npu = **每实例单节点内所有并行度乘积**(TP×PCP 或 TP×DCP,以文档为准;如 Prefill TP=4×PCP=4=16 卡占满 A3 单节点);**跨节点 PP/DP 经 count(实例数=PP 节点数 或 DP 节点数)表达**(ModelArts 平台无 PP/PCP/DCP 概念,节点内 PCP/DCP 经每实例卡数表达);违反=npu<TP×PCP 时 vLLM `local_world_size=TP×PCP` 启动 worker,local_rank 越界 `out of bounds` 崩溃
-4. **1.2e 节点数推导**: prefill 节点数(= PP 节点数) + decode 节点数(= DP 节点数),proxy 不额外占 NPU 卡/节点(专属池 `custom_spec card=0`;公共池预置 CPU 规格,语义一致)
+4. **1.2e 节点数推导**: prefill 节点数(= PP 节点数) + decode 节点数(= DP 节点数),routeserver 不额外占 NPU 卡/节点(专属池 `custom_spec card=0`;公共池预置 CPU 规格,语义一致)
 
 **实例(Kimi K3.1 Pro A3 4P4D)**:
 | 角色 | 文档拓扑 | flavor npu | count(实例数) | 节点数 |
 |------|---------|-----------|--------------|-------|
-| proxy | 1 节点 0 卡 | custom_spec card=0(专属池)/ 预置 CPU 规格(公共池) | 1 | 0(共享 P/D) |
+| routeserver | 1 节点 0 卡 | custom_spec card=0(专属池)/ 预置 CPU 规格(公共池) | 1 | 0(共享 P/D) |
 | prefill | 4 节点 PP=4,每节点 TP=4×PCP=4=16 卡占满 | 16(TP×PCP) | 4(PP 节点数) | 4 |
 | decode | 4 节点 DP=4,每节点 TP=16 占满 | 16(TP) | 4(DP 节点数) | 4 |
 | **合计** | 8 节点 | — | — | **8** |
@@ -126,7 +126,7 @@ skill 标准 PD 模板(`templates/start_vllm.pd.sh`)预置能力: **单实例 pr
 |---------|-----------|----------------|----------------|
 | single | 1 | 1 × 1 × TP_SIZE × 1 = TP_SIZE | ceil(TP_SIZE / 单节点卡数) |
 | multi_node | 1 | 1 × 1 × TP_SIZE × N | ceil(TP_SIZE × N / 单节点卡数) |
-| pd(PD 分离) | 3(proxy+prefill+decode) | prefill 总卡数 + decode 总卡数(各角色 = TP × 跨节点数;proxy 不占 NPU 卡: 专属池 `card=0`/公共池预置 CPU 规格) | prefill 节点数 + decode 节点数(各角色节点数 = ceil(各角色总卡数 / 单节点卡数);PP/DP 多节点时 = 跨节点数;**proxy 不额外占 NPU 卡/节点**,平台调度到 P/D 已有节点共享) |
+| pd(PD 分离) | 3(routeserver+prefill+decode) | prefill 总卡数 + decode 总卡数(各角色 = TP × 跨节点数;routeserver 不占 NPU 卡: 专属池 `card=0`/公共池预置 CPU 规格) | prefill 节点数 + decode 节点数(各角色节点数 = ceil(各角色总卡数 / 单节点卡数);PP/DP 多节点时 = 跨节点数;**routeserver 不额外占 NPU 卡/节点**,平台调度到 P/D 已有节点共享) |
 
 2. **AskUserQuestion 让用户提供可部署节点总数 M**(文本输入),并在问题中披露按上表推导的当前形态最小节点数。若 `M < 最小节点数`,在问题中明确提示"节点不足,该形式不可行",请用户改形式或增加资源。
 
@@ -152,14 +152,14 @@ ModelArts 副本数 R(`group_configs[].count`,可靠性维度)与实例数 N(`un
 - **`INSTANCE_COUNT`**: 实例数 N(unit_configs[].count,单副本资源实例数维度)
 - **PD 角色分配**: pd 分离场景 prefill/decode 各自的节点数与 PORT
 - 数据并行总数(multi_node 形态): `DATA_PARALLEL_SIZE=N`(N=master 单元实例数+worker 单元实例数,与单元副本数 R 无关)由模板按 1.2 确认的 N 固定填入并 export(同 `TP_SIZE`,不依赖 envs 注入)
-- PD 分离 DP/TP 推导: `PREFILL_DP_SIZE=1`、`DECODE_DP_SIZE=部署所需节点数×芯片卡数/TP_SIZE`(TP_SIZE 取单节点脚本 TP 值,缺失时按芯片卡数 A2/950DT=8、A3=16),`DATA_PARALLEL_SIZE` 按 `VLLM_ROLE` 切换(prefill 用 PREFILL_DP_SIZE,decode 用 DECODE_DP_SIZE)
+- PD 分离 DP/TP 推导(**按模型类型二分**): 稠密(非 MoE)模型 `PREFILL_DP_SIZE`/`DECODE_DP_SIZE` 固定 1(vLLM 非 MoE DP 引擎强制独立,每实例完整 API server 均为接受请求的 master,routeserver 路由全部实例,多 P/多 D 经单元 count 表达);MoE 模型可单引擎跨实例 DP(`PREFILL_DP_SIZE`/`DECODE_DP_SIZE`=实例数,组内仅首实例 head master 接受请求,其余 headless worker,routeserver 仅路由首 P);单引擎跨实例 DP 时 `DP_START_RANK` 从 rank table group 1/2 内按 POD_IP 索引推导(平台不按实例注入 envs)
 
 ## 七、部署形式对后续步骤的影响
 
 | 后续步骤 | single | multi_node | pd(PD 分离) |
 |----------|--------|-----------|----------|
 | 步骤 2 镜像 | 通用 tag | 通用 tag;核对多机示例对应的版本 | 可能模型专用镜像/tag(如 `DeepSeekV4-flash-0731`) | 通用 tag;核对多机示例对应的版本 |
-| 步骤 3 启动脚本 | `start_vllm.single.sh`,TP 单机卡数 | `start_vllm.multi_node.sh`,master/worker 分支 + `--data-parallel-*` + worker `--headless` | `start_vllm.pd.sh`,VLLM_ROLE 角色分支、端口按角色内置默认值 |
-| 步骤 3 探针 | `health_check.sh`,探本地 `/health` | `health_check.sh`,所有实例探 master /health | `health_check.sh`,所有实例探 master /health |
-| 步骤 4 部署 | `unit_configs=[role-1]`,count=1 或副本 M | `unit_configs=[master,worker]`,count 分别 1 与 N-1(N=data-parallel-size,用户选;N=2 时 master=1 + worker=1)+ 亲和组=N | `unit_configs=[proxy,prefill,decode]`,各注入 VLLM_ROLE(PORT 脚本内置默认值) |
+| 步骤 3 启动脚本 | `start_vllm_single.sh`,TP 单机卡数 | `start_vllm_master.sh`/`start_vllm_worker.sh`,master/worker 专用脚本 + `--data-parallel-*` + worker `--headless` | `start_vllm_routeserver/prefill/decode.sh`,三角色专用脚本、端口按角色内置默认值(无需注入 envs) |
+| 步骤 3 探针 | `health_check.sh`,探本地 /health | `health_check_master.sh`/`health_check_worker.sh`,worker 探 master /health | `health_check_routeserver/prefill/decode.sh`,按角色探针目标(routeserver 探 route-server+readiness 端点) |
+| 步骤 4 部署 | `unit_configs=[role-1]`,count=1 或副本 M | `unit_configs=[master,worker]`,count 分别 1 与 N-1 + 亲和组=N | `unit_configs=[routeserver,prefill,decode]`,cmd 各自指向 start_vllm_<role>.sh(PORT 脚本内置默认值,无需注入 envs) |
 | 产物目录后缀 | `single` / `tp{N}` | `mi` | `pd` |

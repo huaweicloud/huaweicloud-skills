@@ -22,10 +22,10 @@
 - 响应 `flavors[]` 数组,每个元素含 `id`(如 `modelarts.vm.arm.16u.64g.npu.16snt9c`)与 `ascend` 对象(`card`=物理卡数、`npu`=实际使用卡数;以 `npu` 值为准: 一般资源池 `card=npu`,A3 资源池 `card×2=npu`)
 - 按部署所需卡数选对应条目,取其 `id` 作为请求体 `flavor`;多节点取每节点卡数对应条目(如 16 卡/节点 → `npu=16` 条目)
 - **禁止从节点规格推导 flavor**(前缀 `vm`/`bm` 与内存取整档无法从节点规格得出)
-- **PD 分离 proxy 单元例外(强制,专属池)**: proxy 不消耗 NPU 卡,专属池无 0 卡预置 flavor,必须用 `custom_spec`(JSON,`card=0.0` + `cpu`/`memory`/`type_alias`/`arch`/`ratio`)替代 `flavor`(`recovery=Instance`+`termination_grace={"termination_grace_period_seconds":1}` 与其他单元一致,骨架统一注入所有推理单元,proxy 不特殊化;参考已部署 routeserver 实测配置: `{"arch":"arm64","card":0.0,"cpu":10,"memory":102400.0,"ratio":2,"type_alias":"Snt9b23"}`)。`create_infer_service.py` 用 `--proxy-custom-spec '<JSON>'` 自动注入到名为 proxy 的 unit(仅替代 flavor,不覆盖 recovery/termination_grace);骨架默认为所有推理单元注入 `recovery=Instance`+`termination_grace=1s`;`validate_request_body` 允许 proxy 单元用 custom_spec 替代 flavor
+- **PD 分离 routeserver 单元例外(强制,专属池)**: routeserver 不消耗 NPU 卡(单元运行 RouteServer 单例,轻量 Go 服务,专属池 custom_spec 统一 0卡 8u32g(`card=0.0`+`cpu=8`+`memory=32768`)与公共池 vcpus≥4/16GB 均满足),专属池无 0 卡预置 flavor,必须用 `custom_spec`(JSON,必填 `card=0.0` + `cpu`/`memory`/`arch`;`type_alias`/`ratio` 可省略,平台按资源池自动回填)替代 `flavor`(`recovery=Instance`+`termination_grace={"termination_grace_period_seconds":1}` 与其他单元一致,骨架统一注入所有推理单元,routeserver 不特殊化)。`create_infer_service.py` 用 `--routeserver-custom-spec '<JSON>'` 自动注入到名为 routeserver 的 unit(仅替代 flavor,不覆盖 recovery/termination_grace);骨架默认为所有推理单元注入 `recovery=Instance`+`termination_grace=1s`;`validate_request_body` 允许 routeserver 单元用 custom_spec 替代 flavor
 - **公共池分支(请求体无 `pool_id` 时,强制)**: 调 `GET /v2/{project_id}/services/flavors?type=MANAGED&limit=500&offset=0`(agent 手动调用,带双 workspace 查询参数 + `X-Workspace-Id` 头;`total > len(data)` 时按 `offset += size` 翻页取全)。响应列表在 **`data[]`(非 `flavors[]`)**,按 `category` 区分 `CPU`/`ASCEND`:
   - **NPU 单元(single/multi_node/pd 的 prefill/decode)**: 过滤 `category=ASCEND` 条目,按 **`ascend.npu`**(实际使用卡数,与专属池同语义;A3 `card×2=npu`)匹配每实例卡数——single/multi_node=TP_SIZE,pd prefill=TP×PCP、decode=TP×DCP;取 `id` 作为请求体 `flavor`。`sold_out=true` 条目剔除(售罄不可选);若匹配条目全部售罄,向用户披露原始匹配列表(含售罄标记与 `ascend.type`/`type_alias`/`vcpus`/`memory`)由用户决策,不静默降级。
-  - **PD proxy 单元(仅 pd 形式)**: 公共池**不支持 `custom_spec`**,proxy 改选 `category=CPU` 且 **`vcpus≥4` 且 `memory≥16777216`**(单位 KB,16GB=16777216KB,**与专属池 custom_spec 的 memory 数值口径不同,禁直接比较**)的预置规格,取 `id` 经 `--role-extra-json '{"proxy":{"flavor":"<id>"}}'` 注入;AskUserQuestion 按 vcpus 升序列候选,question 文本提示"高规格可提升 proxy 转发性能与并发处理能力";用户 Other 自定义输入的 id 必须存在于响应 `data[]` 的 CPU 条目,不存在或低于下限(4vCPU/16GB)一律拒绝并列出候选,禁止带病推进。
+  - **PD routeserver 单元(仅 pd 形式)**: 公共池**不支持 `custom_spec`**,routeserver 改选 `category=CPU` 且 **`vcpus≥4` 且 `memory≥16777216`**(单位 KB,16GB=16777216KB,**与专属池 custom_spec 的 memory 数值口径不同,禁直接比较**)的预置规格,取 `id` 经 `--role-extra-json '{"routeserver":{"flavor":"<id>"}}'` 注入;AskUserQuestion 按 vcpus 升序列候选,question 文本提示"高规格可提升 routeserver 转发性能与并发处理能力";用户 Other 自定义输入的 id 必须存在于响应 `data[]` 的 CPU 条目,不存在或低于下限(4vCPU/16GB)一律拒绝并列出候选,禁止带病推进。
   - **候选展示与确认**: 多条目匹配同一卡数时 AskUserQuestion 列候选(id/`ascend.type`/`type_alias`/vcpus/内存),与步骤 1.1 确认芯片型号明显不符时标注"请确认与步骤 1.1 芯片型号一致"由用户确认;**禁止建 `type_alias`→芯片型号硬编码映射表**(跨环境取值易脆断)。
 
 ## 2. token 获取与提取(强制)
@@ -116,8 +116,8 @@
 |------|------|
 | `data[].id` | 规格 id,请求体 `unit_configs[].flavor` 取值 |
 | `data[].category` | `CPU` / `ASCEND` |
-| `data[].vcpus` | CPU 核数(CPU 规格 proxy 下限 ≥4) |
-| `data[].memory` | 内存,**单位 KB**(8388608KB=8GB;proxy 下限 ≥16777216KB=16GB) |
+| `data[].vcpus` | CPU 核数(CPU 规格 routeserver 下限 ≥4) |
+| `data[].memory` | 内存,**单位 KB**(8388608KB=8GB;routeserver 下限 ≥16777216KB=16GB) |
 | `data[].ascend` | 仅 ASCEND 条目: `npu`=实际使用卡数(与专属池同语义)/`card`=物理卡数/`type`/`type_alias` |
 | `data[].sold_out` | `true` 售罄,不可选 |
 | `data[].arch` | 架构(如 `aarch64`) |
@@ -125,7 +125,7 @@
 
 - 匹配规则(按单元类型):
   - NPU 单元: `category=ASCEND` 按 `ascend.npu` 匹配每实例卡数(single/multi_node=TP_SIZE;pd prefill=TP×PCP、decode=TP×DCP),`sold_out=true` 剔除
-  - PD proxy(仅 pd): `category=CPU` 且 `vcpus≥4`、`memory≥16777216`(KB);用户自定义输入的 id 须存在于响应中且满足下限
+  - PD routeserver(仅 pd): `category=CPU` 且 `vcpus≥4`、`memory≥16777216`(KB);用户自定义输入的 id 须存在于响应中且满足下限
 - 公共池无 `pool_id` 与节点查询接口,不做部署前可用卡数预查(§5 仅适用专属池);资源不足由平台按 `async_scheduling=true` 排队
 
 ## 5. 部署前必查资源池可用卡数(强制,仅专属池)
@@ -163,13 +163,13 @@
 ## 10. envs 只需注入少数项
 - `TP_SIZE` **无需写入 envs**(脚本按资源池实例规格自动推导)
 - `MODEL_PATH`/昇腾环境变量等模板已有默认值
-- **pd(PD 分离)必须在同一部署单元内 3 个推理单元分别加 `VLLM_ROLE=proxy|prefill|decode`**(脚本无法自行区分共享 code 目录的单元角色,平台按单元注入;**PORT 已在脚本内按角色内置默认值 proxy=8080/prefill=8080/decode=7100,无需 envs 注入**)
+- **pd(PD 分离)标准形态 3 个推理单元无需注入任何 envs**(角色由 cmd 指向 `start_vllm_<role>.sh` 区分,PORT 已在脚本内按角色内置默认值 routeserver=8080/prefill=8080/decode=7100);`PREFILLER_HOSTS_ENV`/`PREFILLER_PORTS_ENV`/`DECODER_HOSTS_ENV`/`DECODER_PORTS_ENV` 仅作 routeserver 单元兜底(平台未注入 rank table 时);`PREFILL_DP_SIZE`/`DECODE_DP_SIZE` 为 routeserver 单元 master 集合模式(默认 1=独立引擎,全部实例均为接受请求的 master 且全部路由——官网 PD 外部 DP 语义;仅 MoE 单引擎跨实例 DP 传实例数,routeserver 仅路由组内首实例);**定制 PD 统一脚本场景经 `--role-extra-json` 逐单元覆盖 cmd 与 envs**(如 {"prefill":{"cmd":"bash /home/ma-user/code/start_vllm.sh","envs":{"VLLM_ROLE":"prefill"}}})
 - `MODEL_NAME` 在模型文档明确给出 `--served-model-name` 值时(如 Qwen3.8-27B 文档示例 = `qwen3.8`),脚本默认值应填文档值(生成脚本时按 3.1 查文档提取的值填充固定默认值,禁止保留模板兜底值 `model`);文档无明确值时才退兜底默认 `model`,仅用于无 served-model-name 约定的模型
 
 ## 11. 请求体结构(顶层平铺,强制)
 - 新版 CreateInferService 请求体是**顶层平铺结构**——不是 `{"service": {"deployment": {"roles": []}}}` 包裹结构(旧骨架报 400 `name/type/group_configs/runtime_config` 缺失)
 - **顶层 `workspace_id` 必填(强制,违反=报 8179)**: 请求 body 顶层必须含 `"workspace_id": "{WORKSPACE_ID}"`(与 `name`/`type`/`deploy_timeout_minutes` 同级)
-- 完整请求体 JSON 示例与字段说明见 `references/modelarts-console-guide.md` 第三节(顶层平铺、`secret_type: "agency"`、`runtime_config.service_invoke` 三项必填: `port`=8080(与启动脚本一致)、`auth_type`=NONE/TOKEN/API_KEY、`protocol`=HTTP——三项缺失任一项报 400 `ModelArts.6400`、`deploy_timeout_minutes=300`(部署超时统一 300 分钟)、PD 三角色 envs 仅 `VLLM_ROLE`(PORT 脚本内置默认值)、`unit_configs[].name` 仅小写字母/数字/连字符(大写 `Prefill`/`Decode` 报 400)、`flavor` 为推理实例规格从 ShowInferServiceCluster 获取、`failure_threshold=300`/`initial_delay_seconds=300`/`period_seconds=60`、`group_configs[].weight`(100)与 `service_limit` 三项必填(`request_timeout=300`/`request_size_limit=20`/`rate_limit`)、multi_node 多机部署用 2 个 unit_configs(master count=1 + worker count=N-1)承载、获取正确结构的最可靠方法=查询已部署成功的现有服务 `show` 反推)
+- 完整请求体 JSON 示例与字段说明见 `references/modelarts-console-guide.md` 第三节(顶层平铺、`secret_type: "agency"`、`runtime_config.service_invoke` 三项必填: `port`=8080(与启动脚本一致)、`auth_type`=NONE/TOKEN/API_KEY、`protocol`=HTTP——三项缺失任一项报 400 `ModelArts.6400`、`deploy_timeout_minutes=300`(部署超时统一 300 分钟)、PD 三角色无需注入任何 envs(角色由 cmd 脚本名区分,PORT 脚本内置默认值)、`unit_configs[].name` 仅小写字母/数字/连字符(大写 `Prefill`/`Decode` 报 400)、`flavor` 为推理实例规格从 ShowInferServiceCluster 获取、`failure_threshold=300`/`initial_delay_seconds=300`/`period_seconds=60`、`group_configs[].weight`(100)与 `service_limit` 三项必填(`request_timeout=300`/`request_size_limit=20`/`rate_limit`)、multi_node 多机部署用 2 个 unit_configs(master count=1 + worker count=N-1)承载、获取正确结构的最可靠方法=查询已部署成功的现有服务 `show` 反推)
 - 构造请求体前对照 reference,字段名以 API Explorer 为准
 
 ## 12. A5(snt9e/950 系列)芯片特殊字段(强制)
@@ -182,7 +182,7 @@
 ## 13. 基础命令(推荐骨架 + 自动构建)
 
 ```bash
-# 创建在线服务(单部署单元;--role 按部署形式传: single=1 个 master;multi_node=2 个 master+worker;pd=3 个 proxy+prefill+decode)
+# 创建在线服务(单部署单元;--role 按部署形式传: single=1 个 master;multi_node=2 个 master+worker;pd=3 个 routeserver+prefill+decode)
 # token 安全提供: 环境变量 IAM_TOKEN(推荐,不进进程 argv),或 --token-file <文件>(权限 600)
 # --chip-model: 目标资源池芯片型号。默认 a2(910B)/a3(910C)走原骨架;
 #               部署到 A5(950 系列 snt9e)时必须显式传 a5,脚本自动补充 A5 特殊字段
@@ -190,7 +190,8 @@
 #                files[](code 挂载),均默认 host_cache=true(本地加速,所有芯片必开)
 # --pool-id: 专属池必传;公共池不传(请求体无 pool_id,规格用公共池预置 flavor)
 # --role-extra-json: 按单元名补 flavor/image 等字段(如 {"role-1":{"flavor":"...","image":{"source":"SWR","swr_path":"..."}}})
-# --proxy-custom-spec: 仅专属池(公共池 proxy 改用预置 CPU 规格 flavor vcpus≥4/16GB,经 --role-extra-json '{"proxy":{"flavor":"<id>"}}' 注入)
+# --routeserver-custom-spec: 仅专属池(公共池 routeserver 改用预置 CPU 规格 flavor vcpus≥4/16GB,经 --role-extra-json '{"routeserver":{"flavor":"<id>"}}' 注入)
+# --routeserver-image: PD 分离 routeserver 单元镜像地址(SWR,RouteServer 镜像,如 swr.<region>.myhuaweicloud.com/<org>/hw_rs:0.1.0);传入后 routeserver 单元从 vllm 镜像切换为 RouteServer 镜像,prefill/decode 镜像仍由 --role-extra-json 的 image 提供
 IAM_TOKEN=<IAM_TOKEN> python scripts/create_infer_service.py create \
     --endpoint https://modelarts.cn-north-4.myhuaweicloud.com \
     --project-id <PROJECT_ID> \

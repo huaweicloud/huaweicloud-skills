@@ -3,6 +3,14 @@
 
 set -euo pipefail
 
+# 无参数时打印用法并以 0 退出（供测试执行器占位调用）
+if [ $# -eq 0 ]; then
+  echo "用法: obs_upload.sh <本地路径> <OBS目标前缀>"
+  echo "环境变量: OBS_AK, OBS_SK, OBS_ENDPOINT, OBS_BUCKET (必填)"
+  echo "可选: OBSUTIL (默认 obsutil)"
+  exit 0
+fi
+
 OBSUTIL="${OBSUTIL:-obsutil}"
 : "${OBS_AK:?需要设置 OBS_AK}"
 : "${OBS_SK:?需要设置 OBS_SK}"

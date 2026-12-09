@@ -1,33 +1,53 @@
 #!/bin/bash
-# vllm-ascend 单节点启动模板(单机单卡/多卡 TP;内置权重挂载自检)
-# 多副本由 ModelArts 部署副本数承载,模板无需 --data-parallel-size
+# vllm-ascend 多机部署 master 专用启动模板(multi_node 形态 master 推理单元,count=1,不加 --headless)
+# master/worker 经 get_master_ip.py 0 读 rank table group 0 判定;worker 单元使用 start_vllm_worker.sh
 
 set -e
 
-SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+CUR_DIR=$(cd "$(dirname "$0")" && pwd)
 
-# ---------- 环境变量(带默认值) ----------
+# ---------- 环境变量(带默认值,以模型适配文档为准) ----------
 # 模型权重挂载路径: ModelArts 从 OBS 挂载的权重目录
 MODEL_PATH="${MODEL_PATH:-/home/ma-user/model}"
+
 # 对外暴露的模型名(API 调用时的 model 字段)
 MODEL_NAME="${MODEL_NAME:-model}"
-# 张量并行度 = NPU 卡数(禁从 ASCEND_RT_VISIBLE_DEVICES 动态推导,可能只给单卡导致显存不足)
-TP_SIZE="${TP_SIZE:-2}"
+# 显式指定使用的 NPU 卡(单机 0,1,2,3...)
+ASCEND_RT_VISIBLE_DEVICES="${ASCEND_RT_VISIBLE_DEVICES:-0,1,2,3,4,5,6,7}"
+
+# 张量并行度 = 每台推理单元使用的 NPU 卡数(与部署时单副本资源实例数一致)
+TENSOR_PARALLEL_SIZE="${TENSOR_PARALLEL_SIZE:-8}"
+# 数据并行总数 = rank table 节点数动态推导(平台不按实例注入 DP_SIZE/DP_START_RANK envs,
+# multi_node 与 PD 均须从 rank table 推导;硬编码不符会致 worker 启动 engine rank 与 master 冲突,
+# vLLM 报 "HELLO message from remote engine 0, expected it to be local")
+DP_SIZE_DEFAULT="$(PYTHONUNBUFFERED=1 python3 "${CUR_DIR}/get_master_ip.py" --dp-size 2>/dev/null || echo 1)"
+DATA_PARALLEL_SIZE="${DATA_PARALLEL_SIZE:-${DP_SIZE_DEFAULT:-1}}"
+# 单节点数据并行数 = 每台推理单元的实例数(单引擎形态每节点 1 个实例)
+DATA_PARALLEL_SIZE_LOCAL="${DATA_PARALLEL_SIZE_LOCAL:-1}"
+# data-parallel 通信端口(master 节点监听)
+DATA_PARALLEL_RPC_PORT="${DATA_PARALLEL_RPC_PORT:-13389}"
+
 # 最大上下文长度
 MAX_MODEL_LEN="${MAX_MODEL_LEN:-4096}"
+# 每批次最大 token 数
+MAX_NUM_BATCHED_TOKENS="${MAX_NUM_BATCHED_TOKENS:-4096}"
 # 显存利用率
 GPU_MEM_UTIL="${GPU_MEM_UTIL:-0.9}"
+# 最大并发序列数
+MAX_NUM_SEQS="${MAX_NUM_SEQS:-16}"
 # 精度类型: auto / float16 / bfloat16(昇腾上大模型通常用 bfloat16)
 DTYPE="${DTYPE:-bfloat16}"
-# 显式指定使用的 NPU 卡(单机 0,1,2,3...)
-ASCEND_RT_VISIBLE_DEVICES="${ASCEND_RT_VISIBLE_DEVICES:-0,1}"
+# 量化方式(如 ascend/w8a8/awq;非量化模型留空)
+QUANTIZATION="${QUANTIZATION:-}"
 # 服务监听端口(ModelArts 健康检查探针使用同一端口)
 PORT="${PORT:-8080}"
-# 目标芯片型号(仅记录用途: 910B/910C(A3)/310P 等,不同芯片的
-# dtype/量化/并行参数可能不同,务必以 vllm-ascend 对应芯片的适配文档为准)
+# API server 前端进程数(master 专用;vLLM ≥0.34 缺省取 data_parallel_size,
+# 会在 master 起 DP 个前端,偏离官方文档 node0 示例 --api-server-count 1)
+API_SERVER_COUNT="${API_SERVER_COUNT:-1}"
+# 目标芯片型号(仅记录用途: 910B/910C(A3)/310P 等)
 CHIP_MODEL="${CHIP_MODEL:-}"
 
-# hixlep 配置目录(A5 UB 超平面通信所需,单机多卡 TP 经 UB 链路跨卡通信;
+# hixlep 配置目录(A5 UB 超平面通信所需,跨节点 TP/PD 分离 KV 经 UB 链路传输;
 # hixlep 文件生成到 HIXLEP_PATH,经 ASCEND_LOCAL_COMM_RES 环境变量兜底;
 # --additional-config 不支持 ascend_local_comm_res_path 字段(vLLM 0.30.0 pydantic 校验报 unexpected_keyword_argument),
 # 详见 references/hixlep-guide.md)
@@ -38,9 +58,11 @@ HCCL_ROOTINFO_PATH="${HCCL_ROOTINFO_PATH:-/etc/hccl_rootinfo.json}"
 AUTOGEN_HIXLEP="${AUTOGEN_HIXLEP:-1}"
 # 离线包目录(随 scripts/a5_hixlep/ 整目录复制到产物目录,
 # 无网环境直接使用;generate_ep.py / fix_ub_endpoint.py / gen_route.sh / wheel 全在此目录下)
-OFFLINE_PKG_DIR="${OFFLINE_PKG_DIR:-${SCRIPT_DIR}/a5_hixlep}"
+OFFLINE_PKG_DIR="${OFFLINE_PKG_DIR:-${CUR_DIR}/a5_hixlep}"
 
 export ASCEND_RT_VISIBLE_DEVICES
+export TENSOR_PARALLEL_SIZE
+export DATA_PARALLEL_SIZE
 
 # ---------- 模型权重挂载自检 ----------
 # 缺失 config.json 时 vllm 会把路径当 HuggingFace repo id,报晦涩 OSError
@@ -53,18 +75,67 @@ if [ ! -f "${MODEL_PATH}/config.json" ]; then
     exit 1
 fi
 
-# ---------- 昇腾环境变量(默认值仅供参考,以模型适配文档为准) ----------
+# ---------- 网络配置: 根据 POD_IP 反查网卡名 ----------
+# ModelArts 多机部署注入 POD_IP 环境变量(当前节点 Pod IP)。
+# 根据 POD_IP 用 ifconfig 反查其所在网卡名,绑定 HCCL/Gloo/TP 通信
+# 到正确网卡(多网卡场景不绑定会导致跨节点通信失败)。
+# POD_IP 未注入时(单机退化),网卡绑定跳过。
+NIC_NAME=""
+if [ -n "${POD_IP:-}" ]; then
+    NIC_NAME=$(ifconfig | grep -B1 "${POD_IP}" | grep -o '^\w*')
+fi
+
+# ---------- master 定位(rank table group 0) ----------
+# master 单元恒为 master(rank 0,提供 API 服务),无运行时角色判定;
+# 调用同目录 get_master_ip.py 0 从全局 rank table group 0 取 master IP
+# 供 --data-parallel-address 使用(master 推理单元实例数只能为 1,group 0 只有 1 个 server);
+# DP_START_RANK 从 rank table 全局序号推导(rank 0 时省略 --data-parallel-start-rank,见 DP_ARGS 段);
+# get_master_ip.py 内部轮询等待 status=completed。
+MASTER_IP=""
+DP_START_RANK=0
+if [ "${DATA_PARALLEL_SIZE:-1}" -gt 1 ] && [ -f "${CUR_DIR}/get_master_ip.py" ]; then
+    MASTER_IP=$(PYTHONUNBUFFERED=1 python3 "${CUR_DIR}/get_master_ip.py" 0)
+    DP_START_RANK=$(PYTHONUNBUFFERED=1 python3 "${CUR_DIR}/get_master_ip.py" --dp-rank 2>/dev/null || echo 0)
+fi
+
+# master 单元恒为 master(角色由单元分配取代运行时判定,本脚本无 worker 分支)
+echo "[multi_node] Current node is MASTER (POD_IP=${POD_IP:-N/A}, master=${MASTER_IP:-N/A})"
+
+echo "[multi_node] master_ip=${MASTER_IP}, local_ip=${POD_IP:-N/A}, nic=${NIC_NAME}, dp_rank=${DP_START_RANK}, TP=${TENSOR_PARALLEL_SIZE}, DP=${DATA_PARALLEL_SIZE}"
+
+# ---------- 昇腾环境变量(以模型适配文档为准,按需启用) ----------
+# 以下为 ModelArts 多机部署 + vllm-ascend 官方适配文档常见环境变量:
 export PYTORCH_NPU_ALLOC_CONF="${PYTORCH_NPU_ALLOC_CONF:-expandable_segments:True}"
 export HCCL_BUFFSIZE="${HCCL_BUFFSIZE:-512}"
 export OMP_PROC_BIND="${OMP_PROC_BIND:-false}"
 export OMP_NUM_THREADS="${OMP_NUM_THREADS:-1}"
-# 视模型/版本按需启用:
-# export VLLM_USE_V1="${VLLM_USE_V1:-1}"
+# 多机通信关键环境变量(POD_IP 注入时绑定):
+if [ -n "${POD_IP:-}" ]; then
+    export HCCL_IF_IP="${POD_IP}"
+fi
+if [ -n "${NIC_NAME}" ]; then
+    export GLOO_SOCKET_IFNAME="${NIC_NAME}"
+    export TP_SOCKET_IFNAME="${NIC_NAME}"
+    export HCCL_SOCKET_IFNAME="${NIC_NAME}"
+fi
+# 超时与就绪容忍(多机大模型首启慢,需放宽):
+export VLLM_RPC_TIMEOUT="${VLLM_RPC_TIMEOUT:-360000}"
+export VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS="${VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS:-3000}"
+export HCCL_EXEC_TIMEOUT="${HCCL_EXEC_TIMEOUT:-200}"
+export HCCL_CONNECT_TIMEOUT="${HCCL_CONNECT_TIMEOUT:-120}"
+export VLLM_ENGINE_READY_TIMEOUT_S="${VLLM_ENGINE_READY_TIMEOUT_S:-1200}"
+# 视模型/版本按需启用(取消注释或由部署配置注入):
+# export HCCL_OP_EXPANSION_MODE="${HCCL_OP_EXPANSION_MODE:-AIV}"
 # export TASK_QUEUE_ENABLE="${TASK_QUEUE_ENABLE:-1}"
-# export VLLM_USE_MODELSCOPE="${VLLM_USE_MODELSCOPE:-true}"
+# export ACL_OP_INIT_MODE="${ACL_OP_INIT_MODE:-1}"
+# export CPU_AFFINITY_CONF="${CPU_AFFINITY_CONF:-1}"
+# export VLLM_USE_V1="${VLLM_USE_V1:-1}"
 # export LD_PRELOAD=<jemalloc_library_path>  # e.g. /usr/lib/.../libjemalloc shared library
-# 950DT 超平面通信(UBC 协议)自动配置,作为镜像无 hixl 自动生成功能时的兜底
-export ASCEND_LOCAL_COMM_RES="${ASCEND_LOCAL_COMM_RES:-{\"version\":\"1.3\"}}"
+# A5(950 系列)超平面通信(UBC 协议)自动配置,作为镜像无 hixl 自动生成功能时的兜底;
+# 仅 A5 导出——A2/A3 走 RoCE 无 UB 链路,非 A5 芯片注入 A5 通信资源配置会干扰 HCCL 建链
+case "${CHIP_MODEL}" in
+    950DT|950PR|950) export ASCEND_LOCAL_COMM_RES="${ASCEND_LOCAL_COMM_RES:-{\"version\":\"1.3\"}}" ;;
+esac
 
 # ---------- RDMA 驱动库加载 ----------
 # 容器内缺失/版本不匹配的 HRN5 RDMA 驱动库会致 HCCL 初始化 RDMA 失败
@@ -92,26 +163,25 @@ load_rdma_driver_lib() {
 }
 load_rdma_driver_lib
 
-# ---------- hixlep 自检与按需生成(A5 单机多卡 TP>1 跨卡 UB 通信必需) ----------
-# 仅 A5(950DT/950PR/950) 系列且 TP>1 时触发;A2/A3 走 RoCE 跳过,A5 单机单卡 TP=1 无跨卡通信跳过
+# ---------- hixlep 自检与按需生成(跨节点 TP/DP 经 UB 链路通信必需) ----------
 # hixlep 文件生成到 HIXLEP_PATH 供 hixl 读取,ASCEND_LOCAL_COMM_RES 环境变量兜底
 # (--additional-config 不支持 ascend_local_comm_res_path 字段,vLLM 0.30.0 pydantic 校验报 unexpected_keyword_argument);
-# 若主机侧 /etc/hixlep 缺失(裸机环境或非 cloud_a5:0.5 镜像),使用 skill 内置离线包生成:
-#   - generate_ep.py(随 scripts/a5_hixlep/ 复制到产物 a5_hixlep/ 目录,生成 /etc/hixlep/ub_endpoint_npu_*.json)
-#   - a5_hixlep/unofficial_ascend_tools-0.0.7rc4-py3-none-any.whl(生成 /etc/hccl_rootinfo.json)
-# route.conf 与拓扑 JSON 需 A5 主机 HDK 驱动自带,缺失时报错明确指引(无网无法现生成)
+# 三类文件均在容器内现生成(无需主机预生成或 ModelArts 挂载主机路径):
+#   1) hccl_rootinfo.json — unofficial_ascend_tools wheel 离线生成(主机镜像缺失时)
+#   2) /lib/route.conf    — 内置 gen_route.sh 直接调用(纯 bash,读 /proc/ascend_ub 驱动接口)
+#   3) /etc/hixlep/       — generate_ep.py 生成(读 hccl_rootinfo.json + route.conf)
 generate_hixlep() {
     if [ "${AUTOGEN_HIXLEP}" != "1" ]; then
         return 0
     fi
     # 仅 A5(950DT/950PR/950) UB 超平面通信需要 hixlep;A2(910B)/A3(910C) 走 RoCE,跳过
     case "${CHIP_MODEL}" in
-        950DT|950PR|950|"") ;;
+        950DT|950PR|950) ;;
         *) echo "[hixlep] CHIP_MODEL=${CHIP_MODEL} 非 A5 系列,跳过 hixlep 生成"; return 0 ;;
     esac
-    # A5 单机单卡 TP=1 无跨卡通信,跳过
-    if [ "${TP_SIZE}" -le 1 ]; then
-        echo "[hixlep] TP_SIZE=${TP_SIZE}(单卡),无跨卡 UB 通信,跳过 hixlep 生成"
+    # 无 UB 通信跳过: TP=1(无跨卡 TP) 且 DP=1(无跨节点 DP) 时无任何超平面通信
+    if [ "${TENSOR_PARALLEL_SIZE:-1}" -le 1 ] && [ "${DATA_PARALLEL_SIZE:-1}" -le 1 ]; then
+        echo "[hixlep] TP=1 且 DP=1,无跨卡/跨节点 UB 通信,跳过 hixlep 生成"
         return 0
     fi
     local existing
@@ -120,7 +190,7 @@ generate_hixlep() {
         echo "[hixlep] ${HIXLEP_PATH} 已有 ${existing} 个 endpoint 文件,跳过生成"
         return 0
     fi
-    echo "[hixlep] ${HIXLEP_PATH} 缺失,使用 skill 内置离线包生成(A5 单机多卡 UB 通信必需)"
+    echo "[hixlep] ${HIXLEP_PATH} 缺失,容器内三步生成(hccl_rootinfo + route.conf + hixlep)"
 
     # 1) hccl_rootinfo.json 缺失则用内置 unofficial-ascend-tools 离线 wheel 生成
     if [ ! -s "${HCCL_ROOTINFO_PATH}" ]; then
@@ -208,7 +278,7 @@ print(data.get("topo_file_path", ""))
     fi
 
     # 3) 用内置 generate_ep.py 生成 hixlep endpoint 文件
-    #    --local --server: 用 server 模式(0+8 server 拓扑),匹配 A5 单机 8 卡
+    #    --local --server: 用 server 模式(0+8 server 拓扑),匹配 A5 单机 8 卡;多机场景沿用同模板
     #    显式传 --rootinfo-path(调整 local_id 后的临时文件)+ --route-path + --topo-path
     #    (production 模式硬编码读 /etc/hccl_rootinfo.json,--local 模式才接受 --rootinfo-path 参数)
     local gen_ep="${OFFLINE_PKG_DIR}/generate_ep.py"
@@ -225,14 +295,36 @@ print(data.get("topo_file_path", ""))
         exit 1
     }
 
+    # 4) 多机 net_instance_id 一致性核验(多节点必须一致,否则跨节点 UB 建链失败)
+    local nid
+    nid=$(grep -h net_instance_id "${HIXLEP_PATH}"/ub_endpoint_npu_*.json 2>/dev/null | sort -u)
+    if [ -n "${nid}" ] && [ "$(echo "${nid}" | wc -l)" -gt 1 ]; then
+        echo "[WARN] 检测到多个 net_instance_id,多机场景必须一致,请人工核验:" >&2
+        echo "${nid}" >&2
+    fi
+
+    # 5) NPU ID ↔ Chip Phy-ID 文件名映射修正(A5 PD 分离 RoCE 场景必需)
+    # generate_ep.py 按 hccl_rootinfo.json 的 device_id(可能为 Chip Phy-ID 如 32-39)命名
+    # ub_endpoint_npu_<device_id>.json,但 vllm-ascend 按 NPU ID(0-7)索引文件 → 文件名错位
+    # fix_ub_endpoint.py 用 npu-smi info -m 建立映射,删除不存在的 + 按 NPU ID 重命名
+    # 参考 wiki《A5 带Roce场景参数面部署》PD 分离 1p1d 单机 8 卡方案
+    local fix_ep="${OFFLINE_PKG_DIR}/fix_ub_endpoint.py"
+    if [ -f "${fix_ep}" ] && command -v npu-smi >/dev/null 2>&1; then
+        echo "[hixlep] 调用 fix_ub_endpoint.py 修正 NPU ID ↔ Chip Phy-ID 文件名映射"
+        HIXLEP_DIR="${HIXLEP_PATH}" python3 "${fix_ep}" -y 2>&1 | sed 's/^/[hixlep] /' >&2 || {
+            echo "[WARN] fix_ub_endpoint.py 执行失败,保留 generate_ep.py 原始文件名" >&2
+        }
+    fi
     echo "[hixlep] 生成完成,endpoint 文件数: $(ls "${HIXLEP_PATH}"/ub_endpoint_npu_*.json 2>/dev/null | wc -l)"
 }
 
-# 单机多卡(A5 + TP>1)触发
+# 多节点 TP/DP 必触发(跨节点 UB 通信)
 generate_hixlep
 
 # ---------- 模型特有参数(bash 数组,JSON 用单引号包裹) ----------
 # 必须用数组: 字符串展开会丢失 JSON 引号导致 argparse 报错
+# 本脚本仅 master 单元运行(worker 单元使用 start_vllm_worker.sh):
+# master 专属参数(--api-server-count)已内置 exec 段,此处仅追加模型文档参数
 MODEL_ARGS=(
     # 在此追加模型文档要求的参数(见上方示例)
 )
@@ -243,12 +335,18 @@ if [ -n "${EXTRA_ARGS:-}" ]; then
     MODEL_ARGS+=("${EXTRA_ARGS_ARR[@]}")
 fi
 
+# 量化参数(非量化模型 QUANTIZATION 留空时跳过)
+QUANT_OPTS=""
+if [ -n "${QUANTIZATION}" ]; then
+    QUANT_OPTS="--quantization ${QUANTIZATION}"
+fi
+
 # ---------- 量化参数 × 权重文件交叉校验(须在参数数组定义之后执行,否则扫描空数组必然误报) ----------
 # BF16 原版权重无 quant_model_description.json,误带 --quantization ascend 会启动崩溃
 # (ModelSlim Quantization Config Not Found);w8a8 量化版权重含该文件,误漏则推理精度退化
 QUANT_DESC="${MODEL_PATH}/quant_model_description.json"
 HAS_QUANT_ARG=0
-for _a in "${MODEL_ARGS[@]:-}" "${EXTRA_ARGS:-}"; do
+for _a in "${MODEL_ARGS[@]:-}" "${EXTRA_ARGS:-}" "${PD_EXTRA_ARGS:-}"; do
     case "${_a}" in
         --quantization|--quantization=ascend|--quantization=*) HAS_QUANT_ARG=1 ;;
     esac
@@ -269,13 +367,40 @@ if [ "${HAS_QUANT_ARG}" -eq 0 ] && [ -f "${QUANT_DESC}" ]; then
     echo "      量化版权重不启用 ascend 量化路径会精度退化,核对模型文档是否应加 --quantization ascend" >&2
 fi
 
-# ---------- 启动 vllm-ascend OpenAI 兼容服务 ----------
+# ---------- 启动 vllm-ascend OpenAI 兼容服务(多节点 master) ----------
+# DP=1 时不传 --data-parallel-* 五参数(vLLM 0.32.0 EngineArgs 按 start_rank is not None
+# 推断 hybrid LB,size_local=1 时自动切 external LB,而 external LB 要求 dp>1 →
+# pydantic 崩溃 data_parallel_external_lb can only be set when data_parallel_size > 1;
+# ≤0.23.0 用 truthy 判断使 start-rank 0 恰好不触发,0.32.0 起 DP=1 传即崩,DP>1 才传。
+# API 节点(rank 0)省略 --data-parallel-start-rank: vLLM 对"start_rank 已设且非
+# headless"的节点推断 external/hybrid LB,dp_local=1 时自动切 external LB,远端
+# --headless 引擎被拒(RuntimeError: Remote engine N must not use --headless
+# in external or hybrid dp lb mode);省略时自动推断 rank 0 并保留内部 DP LB,
+# 仅 rank>0 的 headless 节点显式设置。
+DP_ARGS=()
+if [ "${DATA_PARALLEL_SIZE:-1}" -gt 1 ]; then
+    DP_ARGS=(
+        --data-parallel-size "${DATA_PARALLEL_SIZE}"
+        --data-parallel-size-local "${DATA_PARALLEL_SIZE_LOCAL}"
+        --data-parallel-address "${MASTER_IP}"
+        --data-parallel-rpc-port "${DATA_PARALLEL_RPC_PORT}"
+    )
+    if [ "${DP_START_RANK:-0}" -gt 0 ]; then
+        DP_ARGS+=(--data-parallel-start-rank "${DP_START_RANK}")
+    fi
+fi
 exec vllm serve "${MODEL_PATH}" \
-    --served-model-name "${MODEL_NAME}" \
-    --tensor-parallel-size "${TP_SIZE}" \
-    --max-model-len "${MAX_MODEL_LEN}" \
-    --gpu-memory-utilization "${GPU_MEM_UTIL}" \
-    --dtype "${DTYPE}" \
+    --host 0.0.0.0 \
     --port "${PORT}" \
+    --api-server-count "${API_SERVER_COUNT}" \
+    --served-model-name "${MODEL_NAME}" \
+    --tensor-parallel-size "${TENSOR_PARALLEL_SIZE}" \
+    "${DP_ARGS[@]}" \
+    --max-model-len "${MAX_MODEL_LEN}" \
+    --max-num-batched-tokens "${MAX_NUM_BATCHED_TOKENS}" \
+    --gpu-memory-utilization "${GPU_MEM_UTIL}" \
+    --max-num-seqs "${MAX_NUM_SEQS}" \
+    --dtype "${DTYPE}" \
     --trust-remote-code \
+    ${QUANT_OPTS} \
     "${MODEL_ARGS[@]}"

@@ -30,10 +30,9 @@ PROBE_TYPE="${1:-readiness}"   # startup / liveness / readiness
 # vllm 的 OpenAI 兼容服务 /health 返回 200 OK 即健康
 check_health() {
     local target_ip="127.0.0.1"
-    # PD 分离 proxy 角色: 独立 HTTP 代理(运行 load_balance_proxy_server_example.py),不暴露 vllm /health;
-    # readiness 探针改为探 proxy 进程存活(与 startup/liveness 一致),不依赖 DATA_PARALLEL_SIZE 条件
-    if [ "${VLLM_ROLE:-}" = "proxy" ]; then
-        pgrep -f "load_balance_proxy_server_example.py" >/dev/null 2>&1
+    # PD 分离 routeserver 角色: RouteServer 原生 readiness 端点(判定 prefill≥1 且 decode≥1 就绪)
+    if [ "${VLLM_ROLE:-}" = "routeserver" ]; then
+        curl -sf --max-time 5 "http://127.0.0.1:${PORT}/internal/worker/readiness" >/dev/null 2>&1
         return $?
     fi
     # PD 分离/multi_node 多实例探针目标(用 GLOBAL_RANK_TABLE_FILE_PATH 检测多实例场景,
@@ -66,10 +65,10 @@ except Exception:
     return $?
 }
 
-# vllm 进程存活检查(startup/liveness 共用);PD 分离 proxy 角色查 load_balance_proxy_server_example.py 进程
+# vllm 进程存活检查(startup/liveness 共用);PD 分离 routeserver 角色查 route-server 进程
 check_process() {
-    if [ "${VLLM_ROLE:-}" = "proxy" ]; then
-        pgrep -f "load_balance_proxy_server_example.py" >/dev/null 2>&1
+    if [ "${VLLM_ROLE:-}" = "routeserver" ]; then
+        pgrep -f "route-server" >/dev/null 2>&1
         return $?
     fi
     pgrep -f "vllm serve" >/dev/null 2>&1 || pgrep -f "vllm.entrypoints.openai.api_server" >/dev/null 2>&1 || pgrep -f "vllm.v1.worker" >/dev/null 2>&1 || pgrep -f "base_worker.py" >/dev/null 2>&1

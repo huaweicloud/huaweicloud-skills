@@ -144,8 +144,21 @@ def main():
     print("================================================================")
     print("请将该 code 目录记录为 CODE_OBS_PATH,后续部署新版在线服务时:")
     print("  文件存储挂载: 存储地址 =", code_obs_path, "-> 挂载路径 = /home/ma-user/code/")
-    print("  启动命令 = bash /home/ma-user/code/start_vllm.sh")
-    print("  探针命令 = bash /home/ma-user/code/health_check.sh startup|liveness|readiness")
+    # 按 uploaded 文件名探测布局: 含任一 start_vllm_<role>.sh → 角色专用布局,按角色逐行打印;
+    # 否则(single/定制统一脚本)维持统一脚本两行输出
+    roles = sorted({
+        key.rsplit("/", 1)[-1][len("start_vllm_"):-len(".sh")]
+        for key in uploaded
+        if key.rsplit("/", 1)[-1].startswith("start_vllm_") and key.rsplit("/", 1)[-1].endswith(".sh")
+    })
+    if roles:
+        for role in roles:
+            print(f"  {role} 单元: 启动命令 = bash /home/ma-user/code/start_vllm_{role}.sh;"
+                  f"探针命令 = bash /home/ma-user/code/health_check_{role}.sh startup|liveness|readiness")
+        print("  各推理单元 cmd 指向各自专用脚本,共享同一 code 目录,无需注入任何 envs")
+    else:
+        print("  启动命令 = bash /home/ma-user/code/start_vllm.sh")
+        print("  探针命令 = bash /home/ma-user/code/health_check.sh startup|liveness|readiness")
     print("  角色识别等脚本也在该目录下,引用同目录文件时用")
     print('  $(dirname "$0") 相对定位,禁止硬编码 /code/ 等绝对路径。')
 
