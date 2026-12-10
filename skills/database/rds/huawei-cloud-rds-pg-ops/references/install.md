@@ -2,21 +2,26 @@
 
 > 何时读：首次接入本技能族、或需要在新的宿主（Claude Code/Cursor）注册 MCP 服务器时。
 
-## 安装（唯一合法来源）
+## 安装（唯一方式）
+
+安装使用 PyPI 正式发布包 `mcp-huaweicloud-rds-pg`（要求 Python ≥ 3.10），始终使用最新发布版本，文档不锁定具体版本号（生产环境如需锁定用 `@<version>`，版本号以 PyPI 实际发布为准）。前置条件：本机已安装 uv（`uvx` 命令在 PATH 中）。安装方式唯一，见下。
 
 ```bash
-# 从项目仓库安装 github.com/huaweicloud/rds-supabase-fullstack（禁止 PyPI 同名第三方包——凭据安全）
-git clone https://github.com/huaweicloud/rds-supabase-fullstack.git
-cd rds-supabase-fullstack/server/mcp_huaweicloud_rds_pg
-uv sync
-uv run pytest -q --no-cov     # 冒烟：应全部通过（条数随版本演进，不在文档固化）
+# 安装与运行（唯一方式）：PyPI 发布包。uvx 按需动态拉起——首次运行解析并缓存运行环境，
+# 本地已存在时直接复用，不重复下载或创建
+uvx mcp-huaweicloud-rds-pg@latest
+
+# 可选持久化安装（全局命令、跨项目可见），更新加 --reinstall
+uv tool install mcp-huaweicloud-rds-pg
 ```
+
+工具清单以运行时 `tools/list` 的返回结果为准（工具集随版本演进），不得凭记忆猜测工具名或参数。
 
 ## 环境变量
 
 | 变量 | 必填 | 说明 |
 |---|---|---|
-| `HUAWEICLOUD_ACCESS_KEY` / `HUAWEICLOUD_SECRET_KEY` | ✅ | IAM 凭证 |
+| `HUAWEICLOUD_ACCESS_KEY` / `HUAWEICLOUD_SECRET_KEY` | ✅ | IAM 凭证（带外注入，不得写入版本库） |
 | `HUAWEICLOUD_REGION` | ✅ | 如 cn-north-4 |
 | `HUAWEICLOUD_PROJECT_ID` | 可选 | 缺省经 IAM 自动解析 |
 | `HUAWEICLOUD_MCP_READ_ONLY` | 建议首跑 true | 拦截一切写操作 |
@@ -27,12 +32,15 @@ uv run pytest -q --no-cov     # 冒烟：应全部通过（条数随版本演进
 
 ## Claude Code 注册（项目级 .mcp.json）
 
+注册示例（stdio，uvx 拉起；真实密钥必须通过带外方式注入，不得写入版本库）：
+
 ```json
 {
   "mcpServers": {
     "rds-pg": {
-      "command": "uv",
-      "args": ["run", "--directory", "<绝对路径>/server/mcp_huaweicloud_rds_pg", "mcp-huaweicloud-rds-pg"],
+      "type": "stdio",
+      "command": "uvx",
+      "args": ["mcp-huaweicloud-rds-pg@latest"],
       "env": {
         "HUAWEICLOUD_ACCESS_KEY": "...",
         "HUAWEICLOUD_SECRET_KEY": "...",
@@ -43,11 +51,13 @@ uv run pytest -q --no-cov     # 冒烟：应全部通过（条数随版本演进
 }
 ```
 
+生产环境如需锁定（避免 `@latest` 静默升级改变工具行为）：`"args": ["mcp-huaweicloud-rds-pg@<version>"]`，版本号以 PyPI 实际发布为准。
+
 ## 启动方式
 
 ```bash
-uv run mcp-huaweicloud-rds-pg                       # stdio（注册后宿主自动拉起）
-uv run mcp-huaweicloud-rds-pg -t streamable-http   # HTTP :8000（/health 探活）
+uvx mcp-huaweicloud-rds-pg@latest                       # stdio（注册后宿主自动拉起）
+uvx mcp-huaweicloud-rds-pg@latest -t streamable-http   # HTTP :8000（/health 探活）
 ```
 
 ## 首次接入验证序列

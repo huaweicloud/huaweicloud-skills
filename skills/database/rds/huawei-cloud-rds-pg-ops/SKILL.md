@@ -34,7 +34,7 @@ Typical requests:
 
 ## Prerequisites
 
-1. Use Python 3.10+ with `uv` and `mcp-huaweicloud-rds-pg` 1.0.0. Follow the [installation guide](references/install.md) to install it from github.com/huaweicloud/rds-supabase-fullstack (never the PyPI namesake) and register the host.
+1. The MCP server is distributed as the official PyPI package `mcp-huaweicloud-rds-pg` (Python ≥ 3.10, always the latest published release — versions are not hardcoded; lock with `@<version>` in production). Install and launch it with `uv`/`uvx` only, and register the host as shown in the [installation guide](references/install.md).
 2. `hcloud` CLI (KooCLI) is optional, for the read-only query surface when the MCP server is not installed: [CLI installation guide](references/cli-installation-guide.md). hcloud uses the `HUAWEI_ACCESS_KEY` prefix; the MCP server uses `HUAWEICLOUD_ACCESS_KEY`.
 3. Configure `HUAWEICLOUD_ACCESS_KEY` / `HUAWEICLOUD_SECRET_KEY` / `HUAWEICLOUD_REGION` out of band; the project id auto-resolves via IAM when absent. On a 403 permission denial, load [IAM permissions](references/iam-policies.md), report the missing authorization, and wait for it to be granted.
 4. Writes are enabled by default. Two-phase commit requires `RDS_PG_ENABLE_WRITES=true` and `HUAWEICLOUD_MCP_READ_ONLY` unset. For first onboarding consider `HUAWEICLOUD_MCP_READ_ONLY=true` to verify read paths first.
@@ -101,7 +101,7 @@ hcloud RDS ListEngineFlavors --cli-region=cn-north-4 --instance_id={instance_id}
 hcloud RDS ListVolumeInfo --cli-region=cn-north-4 --instance_id={instance_id}
 
 # Job tracking (→ show_pg_instance_job)
-hcloud RDS ListTasks --cli-region=cn-north-4 --start_time=$(($(date -d '7 days ago' +%s)*1000)) --end_time=$(($(date +%s)*1000))
+hcloud RDS ListTasks --cli-region=cn-north-4 --start_time=$(date -d '7 days ago' +%s000) --end_time=$(date +%s000)
 ```
 
 ### MCP tool surface (full lifecycle, writes guarded)
