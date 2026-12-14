@@ -1,0 +1,203 @@
+{
+  "schema": "r2c-review-pdf/v2",
+  "meta": {
+    "document_title": "R2C 适配交付补齐指南示例",
+    "footer": "R2C · 排版示例",
+    "max_pages": 4
+  },
+  "findings": [
+    {
+      "id": "R01-01",
+      "anchor": "sample-workflow",
+      "cover": true,
+      "first_step": "positions"
+    },
+    {
+      "id": "R08-01",
+      "anchor": "startup-config",
+      "cover": false,
+      "summary": true
+    }
+  ],
+  "pages": [
+    {
+      "id": "cover",
+      "blocks": [
+        {
+          "type": "heading",
+          "level": 2,
+          "text": "提交前还要补什么",
+          "anchor": "top"
+        },
+        {
+          "type": "paragraph",
+          "text": "红色「缺」点进去看补法，提 PR 前的待办单独列出。本次 示例型号一 的核验脚本[[省略配置参数会找不到文件|#startup-config]]。"
+        },
+        {
+          "type": "heading",
+          "level": 3,
+          "text": "厂商送审包"
+        },
+        {
+          "type": "tree",
+          "rows": [
+            {
+              "line": "example_r2c_delivery/",
+              "note": ""
+            },
+            {
+              "line": "├── README.md",
+              "note": "逐型号索引"
+            },
+            {
+              "line": "├── config/",
+              "note": "示例型号一、示例型号二 配置"
+            },
+            {
+              "line": "├── examples/",
+              "note": ""
+            },
+            {
+              "line": "│   ├── model_1_cloud_adapter.py",
+              "note": "缺：联调样例 [[怎么补|#sample-workflow]]",
+              "status": "missing"
+            },
+            {
+              "line": "│   └── model_2_cloud_adapter.py",
+              "note": "示例型号二 联调入口"
+            },
+            {
+              "line": "├── src/r2c_sdk/robots/example_vendor/",
+              "note": "同厂商型号实现"
+            },
+            {
+              "line": "├── docs/",
+              "note": "按型号放验证结果或引用"
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "level": 3,
+          "text": "GitHub PR 候选"
+        },
+        {
+          "type": "tree",
+          "rows": [
+            {
+              "line": "cloudrobo-sdk-client/packages/cloudrobo-r2c/",
+              "note": ""
+            },
+            {
+              "line": "├── pyproject.toml",
+              "note": "按目标分支核对加载方式"
+            },
+            {
+              "line": "├── examples/",
+              "note": "逐型号定位样例"
+            },
+            {
+              "line": "├── src/cloudrobo_r2c/config/",
+              "note": "逐型号定位配置"
+            },
+            {
+              "line": "├── src/cloudrobo_r2c/robots/example_vendor/",
+              "note": "同厂商型号实现"
+            },
+            {
+              "line": "└── tests/",
+              "note": "按目标分支要求准备"
+            },
+            {
+              "line": "提 PR 前",
+              "note": "[[核对适配代码与候选版本|#pr]]"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "work",
+      "blocks": [
+        {
+          "type": "heading",
+          "level": 2,
+          "text": "送审前怎么补"
+        },
+        {
+          "type": "heading",
+          "level": 3,
+          "text": "从安全位置到样例空运行",
+          "anchor": "sample-workflow"
+        },
+        {
+          "type": "paragraph",
+          "text": "先确认现场条件，再写样例和验证。"
+        },
+        {
+          "type": "heading",
+          "level": 3,
+          "text": "先确认 示例型号一 的安全位置",
+          "anchor": "positions"
+        },
+        {
+          "type": "paragraph",
+          "text": "按本机规程确认至少三个位置，留下目标值、反馈和停止条件。"
+        },
+        {
+          "type": "heading",
+          "level": 3,
+          "text": "补 示例型号一 的联调样例并验证",
+          "anchor": "sample"
+        },
+        {
+          "type": "paragraph",
+          "text": "将现场确认的至少三个安全位置写进 示例型号一 样例。每收到一条观测发下一个动作，发完从头开始。少于三个时报错，禁止用定时器循环。用说明里给出的入口做一次空运行，记录实际收发并确认设备保持静止。README 写清配置、入口和验证记录。"
+        },
+        {
+          "type": "heading",
+          "level": 3,
+          "text": "联系 CloudRobo 研发人员确认审核与视频安排",
+          "anchor": "video"
+        },
+        {
+          "type": "paragraph",
+          "text": "请联系华为云 CloudRobo 研发人员进行人工审核，并与其确认是否需要云端联调视频及具体要求。"
+        },
+        {
+          "type": "heading",
+          "level": 3,
+          "text": "修正 示例型号一 本地核验脚本的默认配置",
+          "anchor": "startup-config"
+        },
+        {
+          "type": "paragraph",
+          "text": "核验脚本省略配置参数时会读到包内不存在的默认文件。交付说明示例已指定 示例型号一 配置，按该示例运行时不触发此问题。把默认值改为随包配置，或将配置参数设为必填。复核时分别检查显式配置和省略参数时的行为。"
+        },
+        {
+          "type": "paragraph",
+          "text": "[[回首页|#top]]"
+        }
+      ]
+    },
+    {
+      "id": "submit",
+      "blocks": [
+        {
+          "type": "heading",
+          "level": 2,
+          "text": "提 PR 前怎么准备",
+          "anchor": "pr"
+        },
+        {
+          "type": "paragraph",
+          "text": "确认目标分支与候选 commit，核对各型号的配置、加载入口、样例和依赖。完成代码预检和公开范围核对后，按授权发起 PR。"
+        },
+        {
+          "type": "paragraph",
+          "text": "[[回首页|#top]]"
+        }
+      ]
+    }
+  ]
+}

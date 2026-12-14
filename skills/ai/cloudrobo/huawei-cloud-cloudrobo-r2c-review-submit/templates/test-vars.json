@@ -1,0 +1,109 @@
+{
+  "test_cases": [
+    {
+      "id": "TC-01",
+      "name": "scripts-py-compile",
+      "command": "{python_bin} -m py_compile {skill_dir}/scripts/inspect_delivery.py {skill_dir}/scripts/check_submission.py {skill_dir}/scripts/build_review_pdf.py {skill_dir}/scripts/verify_review_pdf.py && bash -n {skill_dir}/scripts/test-cli-commands.sh",
+      "description": "Verify syntax compilation for all bundled Python scripts and the test runner shell script",
+      "expected": "Exit code 0 with no syntax errors",
+      "type": "read"
+    },
+    {
+      "id": "TC-02",
+      "name": "inspect-delivery-positive",
+      "command": "{python_bin} {skill_dir}/scripts/inspect_delivery.py <synthetic_dummy_delivery_dir_or_zip>",
+      "description": "Inspect synthetic dummy_vendor delivery directory and ZIP containing config, adapter, cloud example, sdk_baseline.json, and SHA256SUMS.txt",
+      "expected": "Locates robot_config, cloud_example, hardware_adapter grouped by vendor/model, reports 1 matched and 1 mismatched checksum",
+      "type": "read"
+    },
+    {
+      "id": "TC-03",
+      "name": "inspect-delivery-guardrails",
+      "command": "{python_bin} {skill_dir}/scripts/inspect_delivery.py <traversal_zip_and_bad_video_link>",
+      "description": "Verify path-traversal ZIP entry rejection and invalid --video-link scheme rejection",
+      "expected": "../outside.txt listed in unsafe_entries without external write; ftp:// video link exits 2",
+      "type": "read"
+    },
+    {
+      "id": "TC-04",
+      "name": "dummy-robot-loopback",
+      "command": "bash {skill_dir}/scripts/test-cli-commands.sh (TC-04 offline dummy loopback)",
+      "description": "Run local no-hardware dummy_vendor adapter + cloud adapter loopback via entry point, verifying >=3 safe positions observation-driven cycle, dry_run=true skipping send_action, and dry_run=false executing mapped positions + disconnect()",
+      "expected": "4 observation cycles cycle [pos_0, pos_1, pos_2, pos_0]; dry_run=true calls send_action 0 times; dry_run=false calls send_action 4 times and disconnects cleanly",
+      "type": "read"
+    },
+    {
+      "id": "TC-05",
+      "name": "dummy-safe-positions-gate",
+      "command": "bash {skill_dir}/scripts/test-cli-commands.sh (TC-05 safe positions < 3)",
+      "description": "Verify dummy cloud adapter rejects fewer than 3 safe positions per SDK 0.2.8 R05 requirement",
+      "expected": "Raises ValueError immediately when instantiated with 2 safe positions",
+      "type": "read"
+    },
+    {
+      "id": "TC-06",
+      "name": "cloudrobo-r2c-dummy-cli",
+      "command": "cloudrobo r2c client --bundle {bundle_path} --robot-config {robot_config} --duration {duration} --record <tmp_obs.pkl>",
+      "description": "Optional live dummy-adapter edge client run when cloudrobo CLI and credential bundle are provided",
+      "expected": "Runs for configured duration in dry_run=true mode and exits cleanly (SKIP when cloudrobo CLI or bundle is absent)",
+      "type": "write"
+    },
+    {
+      "id": "TC-07",
+      "name": "pdf-build-and-verify",
+      "command": "{python_bin} {skill_dir}/scripts/build_review_pdf.py --submission --data {skill_dir}/assets/example_review.json --out <out.pdf> && {python_bin} {skill_dir}/scripts/verify_review_pdf.py --pdf <out.pdf> --data {skill_dir}/assets/example_review.json --report <verify.json> --contact-sheet <contact.png>",
+      "description": "Build and verify example_review.json plus a rich fixture with diagram, cards, table, fill, and external https link",
+      "expected": "Exit code 0, pass=true across all checks including dual-weight embedded CJK fonts, links, diagram boxes, and two-column baseline",
+      "type": "read"
+    },
+    {
+      "id": "TC-08",
+      "name": "pdf-negative-and-fonts",
+      "command": "bash {skill_dir}/scripts/test-cli-commands.sh (TC-08 PDF & font error paths)",
+      "description": "Verify missing #anchor, javascript: link, >4 pages, nonexistent R2C_REVIEW_FONT, CFF NotoSansCJK, and single-weight wqy-microhei fail cleanly",
+      "expected": "All negative cases exit 2 without writing any PDF file",
+      "type": "read"
+    },
+    {
+      "id": "TC-09",
+      "name": "check-submission-mergeable",
+      "command": "{python_bin} {skill_dir}/scripts/check_submission.py --repo <tmp_git_repo> --upstream upstream --target-branch main --candidate refs/heads/feature",
+      "description": "Verify Git merge-tree preflight passes on a clean candidate branch in a temporary Git repository",
+      "expected": "Exit code 0 with mergeability='可合并' and preflight='Git 合并预检通过'",
+      "type": "read"
+    },
+    {
+      "id": "TC-10",
+      "name": "check-submission-conflicts-and-guard",
+      "command": "{python_bin} {skill_dir}/scripts/check_submission.py --repo <tmp_git_repo> --upstream upstream --target-branch main --candidate refs/heads/conflict",
+      "description": "Verify conflict detection, clean working tree preservation, and invalid upstream URL rejection",
+      "expected": "Exit code 1 with mergeability='冲突' and non-empty conflict_paths; invalid upstream URL exits 1",
+      "type": "read"
+    },
+    {
+      "id": "TC-11",
+      "name": "simulate-pr-to-dev-branch",
+      "command": "bash {skill_dir}/scripts/test-cli-commands.sh (TC-11 local bare fork dev-branch PR simulation)",
+      "description": "Simulate dev-branch preflight via check_submission.py --target-branch dev, non-force push to an isolated bare fork remote, remote SHA verification, and sanitized PR body draft generation",
+      "expected": "Preflight exits 0 for target_branch='dev', pushed remote SHA matches candidate HEAD, and PR draft matches template without sensitive markers",
+      "type": "read"
+    }
+  ],
+  "variables": {
+    "skill_dir": "Path to huawei-cloud-cloudrobo-r2c-review-submit directory",
+    "python_bin": "Python >= 3.9 interpreter (with reportlab, pillow, pymupdf for PDF checks)",
+    "review_font": "Optional explicit path to TrueType CJK TTC or Regular TTF (R2C_REVIEW_FONT)",
+    "review_font_bold": "Optional explicit path to Bold/Medium TTF/TTC when using split font files (R2C_REVIEW_FONT_BOLD)",
+    "bundle_path": "Optional path to user credential bundle zip for TC-06 live dummy CLI verification",
+    "robot_config": "Optional path to robot_dummy_config.yaml for TC-06",
+    "duration": "Optional duration in seconds for TC-06 (default: 5)"
+  },
+  "notes": [
+    "No physical robot hardware or Huawei Cloud AK/SK is required for TC-01..TC-05 and TC-07..TC-11.",
+    "TC-04 and TC-05 execute a self-contained offline dummy_vendor adapter and cloud adapter loopback in a temporary directory.",
+    "TC-06 runs the real cloudrobo r2c client in dry_run=true mode when cloudrobo CLI and -b <bundle_path> are supplied.",
+    "TC-11 simulates pushing to a dev-targeted PR using an isolated local bare Git repository without touching remote GitHub.",
+    "Linux verification is tested inside python:3.11-slim Docker with fonts-lxgw-wenkai, reportlab, pillow, and pymupdf.",
+    "All temporary directories, synthetic deliveries, Git repos, and generated PDFs are cleaned up automatically on exit."
+  ]
+}
