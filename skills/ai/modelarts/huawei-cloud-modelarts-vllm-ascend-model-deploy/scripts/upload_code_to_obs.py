@@ -103,6 +103,9 @@ def main():
     parser.add_argument("--sk", help="OBS Secret Key(缺省读环境变量 OBS_SK)")
     parser.add_argument("--endpoint",
                         help="OBS Endpoint,如 https://obs.cn-north-4.myhuaweicloud.com(缺省读环境变量 OBS_ENDPOINT)")
+    if len(sys.argv) == 1:
+        parser.print_help()
+        sys.exit(0)
     args = parser.parse_args()
 
     code_dir = os.path.abspath(args.code_dir)

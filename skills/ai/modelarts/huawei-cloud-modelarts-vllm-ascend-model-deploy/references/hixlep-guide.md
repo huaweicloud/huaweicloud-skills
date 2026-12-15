@@ -35,7 +35,7 @@
 | 文件 | 位置 | 作用 |
 |------|------|------|
 | `generate_ep.py` | `${SCRIPT_DIR}/a5_hixlep/generate_ep.py` | skill 权威源,hixl 研发提供,读 hccl_rootinfo.json + route.conf + 拓扑 JSON,输出 `/etc/hixlep/ub_endpoint_npu_*.json` |
-| `fix_ub_endpoint.py` | `${SCRIPT_DIR}/a5_hixlep/fix_ub_endpoint.py` | hixlep 生成后修正 NPU ID ↔ Chip Phy-ID 文件名映射(用 `npu-smi info -m` 建立映射重命名) |
+| `fix_ub_endpoint.py` | `${SCRIPT_DIR}/a5_hixlep/fix_ub_endpoint.py` | hixlep 生成后按 `ASCEND_RT_VISIBLE_DEVICES` 判定编号域并对齐文件名:同名文件保留;可见编号是 NPU ID 时用 `npu-smi info -m` 映射把 Chip Phy-ID 文件重命名;无法判定/缺文件时保留全部文件 |
 | `gen_route.sh` | `${OFFLINE_PKG_DIR}/gen_route.sh` | 纯 bash 脚本,读 `/proc/ascend_ub` 驱动接口,生成 `/lib/route.conf` |
 | `get_route_eid.py` | `${OFFLINE_PKG_DIR}/get_route_eid.py` | 独立脚本,多机场景由 gen_route.sh 调用读 `/home/source_dest_ips.txt` |
 | `unofficial_ascend_tools-0.0.7rc4-py3-none-any.whl` | `${SCRIPT_DIR}/a5_hixlep/` | 纯 wheel 无 Python 依赖,提供 `mindcluster-tools rootinfo` 命令生成 `/etc/hccl_rootinfo.json` |
@@ -105,12 +105,16 @@ python3 generate_ep.py -s
 # 4) 多机 net_instance_id 一致性核验(单机可忽略)
 grep -h net_instance_id /etc/hixlep/*.json | sort -u   # 多机应只有 1 行
 
-# 5) NPU ID ↔ Chip Phy-ID 文件名映射修正(A5 PD 分离 RoCE 场景必需)
-#    generate_ep.py 按 hccl_rootinfo.json 的 device_id(可能为 Chip Phy-ID 如 32-39)命名
-#    ub_endpoint_npu_<device_id>.json,但 vllm-ascend 按 NPU ID(0-7)索引文件 → 文件名错位
-#    fix_ub_endpoint.py 用 npu-smi info -m 建立映射,删除不存在的 + 按 NPU ID 重命名
+# 5) hixlep endpoint 文件名对齐 vLLM visible_device_index(A5 PD 分离 RoCE 场景必需)
+#    generate_ep.py 按 hccl_rootinfo.json 的 device_id(通常为 Chip Phy-ID 如 2/3/32-39)命名
+#    ub_endpoint_npu_<device_id>.json;vllm-ascend 按 ASCEND_RT_VISIBLE_DEVICES 的编号读取同名文件
+#    fix_ub_endpoint.py 先判定可见编号域:
+#      同名文件已存在 → 保留(不重命名);
+#      可见编号是 NPU ID → 用 npu-smi info -m 的 Chip Phy-ID→NPU ID 映射,把对应
+#        Chip Phy-ID 文件重命名为该 NPU ID;
+#      未设置/无法解析/缺文件 → 保留全部文件并告警,避免误删导致 FileNotFoundError
 #    参考 wiki《A5 带Roce场景参数面部署》PD 分离 1p1d 单机 8 卡方案
-HIXLEP_DIR=/etc/hixlep python3 fix_ub_endpoint.py -y
+HIXLEP_DIR=/etc/hixlep ASCEND_RT_VISIBLE_DEVICES="$ASCEND_RT_VISIBLE_DEVICES" python3 fix_ub_endpoint.py -y
 ```
 
 ### 3.4 核验规则

@@ -9,12 +9,12 @@
 | 1 | 模型确认 | 最终模型 ID 为用户确认的模型(模糊名场景已列全候选并经 AskUserQuestion 确认;实验性模型已完成二次确认并记录) | ☐ |
 | 2 | 部署形式确认 | 部署形式(single/multi_node/pd)已与用户确认并记录为 `DEPLOY_FORM` + `NNODES` + `REPLICAS`(副本数 R) + `INSTANCE_COUNT`(实例数 N);生成脚本为该形式专用版本,不含 `DEPLOY_FORM` 运行时分支 | ☐ |
 | 3 | 镜像就绪 | `SWR_IMAGE_ADDRESS` 已记录并向用户复述确认;tag 来源可追溯到模型文档页面 | ☐ |
-| 4 | 部署产物齐备 | `./<模型名>-<部署方式>/` 下按形态产物清单(single=start_vllm.sh/health_check.sh;multi_node=start_vllm_master/worker.sh+health_check_master/worker.sh+get_master_ip.py;pd=start_vllm_routeserver/prefill/decode.sh+health_check_routeserver/prefill/decode.sh+get_master_ip.py),每个推理单元 cmd 指向各自专用脚本;`chmod +x`、LF 行尾;内容与模板/模型文档一致(确定性取值: 端口 8080、健康检查失败次数 300、启动延迟 300s 等) | ☐ |
+| 4 | 部署产物齐备 | `./<模型名>-<部署方式>/` 下按形态产物清单(single=start_vllm.sh/health_check.sh;multi_node=start_vllm_master/worker.sh+health_check_master/worker.sh+get_master_ip.py;pd=start_vllm_routeserver/prefill/decode.sh+health_check_routeserver/prefill/decode.sh+get_master_ip.py),每个推理单元 cmd 指向各自专用脚本;`chmod +x`、LF 行尾;内容与模板/模型文档一致(确定性取值: 端口 8080、健康检查失败次数 300、启动延迟 60s 等) | ☐ |
 | 5 | 产物已上传 | 部署产物已上传到 `CODE_OBS_PATH`(code 目录),路径已记录 | ☐ |
 | 6 | 部署成功 | 服务状态 **`RUNNING`**(方式 A `show` / 方式 B 控制台),无反复重启 | ☐ |
 | 7 | 调用验证通过 | OpenAI 兼容调用 `/v1/chat/completions` 返回正常文本(`choices[0].message.content` 非空) | ☐ |
 | 8 | 调用端点记录 | 调用 URL(`http://{PUBLIC_IP}/v2/infer/{service_id}/v1/chat/completions` 或 `access_address`)已告知用户 | ☐ |
-| 9 | 资源可管理 | 用户知晓扩缩容/删除/停止命令(方式 A: `create_infer_service.py scale/delete`;方式 B: 控制台) | ☐ |
+| 9 | 资源可管理 | 用户知晓扩缩容/删除/停止命令(方式 A: 委托 infer2-management skill 扩缩容;方式 B: 控制台) | ☐ |
 | 10 | 凭据安全 | IAM token/OBS AK-SK 未明文落盘(经环境变量/token-file 600);已提醒用户 `docker logout` 清理 SWR 登录凭据(分支 B-2) | ☐ |
 
 ## 二、验收通过条件
@@ -37,5 +37,5 @@
 | references/ | `acceptance-criteria.md` | 本文件(验收标准) |
 | references/ | `artifact-check.md` | 部署产物自检清单(上传 OBS 前强制关卡) |
 | references/ | `troubleshooting.md` | 常见问题排查全表 |
-| scripts/ | `create_infer_service.py` 等 6 个 | 部署/上传/验证等辅助脚本 |
+| scripts/ | 部署/上传/验证等辅助脚本 | 部署流程辅助脚本 |
 | templates/ | `start_vllm_single.sh`、`start_vllm_master/worker.sh`、`start_vllm_routeserver/prefill/decode.sh`、`health_check.sh`、`health_check_master/worker/routeserver/prefill/decode.sh` | 启动与探针模板(按角色专用) |

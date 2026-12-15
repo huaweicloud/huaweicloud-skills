@@ -27,7 +27,7 @@ case "${PROBE_TYPE}" in
         ;;
     readiness)
         # RouteServer readiness 判定后端 prefill≥1 且 decode≥1 就绪(pipeline 引擎内部实现),
-        # 依赖 startup 探针(进程检查)通过后才开始 readiness;startup 延迟 300s + 失败次数 300 窗口覆盖
+        # 依赖 startup 探针(进程检查)通过后才开始 readiness;startup 延迟 60s + 失败次数 300 窗口覆盖
         check_health
         exit $?
         ;;

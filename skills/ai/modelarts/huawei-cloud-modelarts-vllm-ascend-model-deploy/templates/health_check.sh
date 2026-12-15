@@ -83,7 +83,7 @@ case "${PROBE_TYPE}" in
         ;;
     readiness)
         # PD 分离/multi_node: vllm 首次启动慢(init engine 3-13 分钟),/health 在 Application startup complete 前返回 503
-        # readiness 探 HTTP /health,依赖 startup 探针(进程检查)通过后才开始 readiness;startup 延迟 300s + 失败次数 300 窗口覆盖首次启动
+        # readiness 探 HTTP /health,依赖 startup 探针(进程检查)通过后才开始 readiness;startup 延迟 60s + 失败次数 300 窗口覆盖首次启动
         check_health
         exit $?
         ;;

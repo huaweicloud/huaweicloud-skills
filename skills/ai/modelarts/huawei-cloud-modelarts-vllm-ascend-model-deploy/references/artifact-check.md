@@ -33,7 +33,7 @@
 | H15 | 量化参数 × 权重文件交叉校验 | **各 vllm 承载脚本**(逐文件)含量化交叉校验段(quant_model_description.json),且位于 `MODEL_ARGS=(` 定义**之后** | 量化版权重误报/非量化权重防护失效 |
 | H16 | PD 模板 kv-transfer-config 变量化 | **pd 标准布局**: `start_vllm_prefill.sh` 与 `start_vllm_decode.sh` **各含完整 KV_TRANSFER_CONFIG**(prefill+decode 两半区,四项变量引用 `${TP_SIZE}`/`${PREFILL_DP_SIZE}`/`${DECODE_DP_SIZE}` 齐全,禁裸数字);定制统一脚本布局沿用 `start_vllm.sh` 原逻辑 | pydantic 校验 conflicting tensor/data parallel size 秒级崩溃 |
 | H17 | enable_flashcomm1 × TP_SIZE 通用交叉校验 | **全部启动脚本覆盖**(含 routeserver.sh): `--tp-size` 入参为 1 时启用 `enable_flashcomm1: true` 即 **FAIL**;TP>1 时按模型文档携带,不限制 | TP=1 pydantic 崩溃 |
-| H18 | 第一推理单元不能是 worker/decode | multi_node: 产物含 `start_vllm_master.sh`;pd 标准布局: 产物含 `start_vllm_routeserver.sh`(第一单元 cmd 按单元名指向专用脚本);定制统一脚本布局沿用 start_vllm.sh routeserver 分支检查;请求体侧由 create_infer_service.py validate 承载 | 请求发到不具备接受请求功能的单元,服务 404 |
+| H18 | 第一推理单元不能是 worker/decode | multi_node: 产物含 `start_vllm_master.sh`;pd 标准布局: 产物含 `start_vllm_routeserver.sh`(第一单元 cmd 按单元名指向专用脚本);定制统一脚本布局沿用 start_vllm.sh routeserver 分支检查;请求体侧由 infer2-management skill 校验承载 | 请求发到不具备接受请求功能的单元,服务 404 |
 | H19 | PD 分离 kv_port 范围校验 | **逐文件**: `start_vllm_prefill.sh` `KV_PORT:-40000`、`start_vllm_decode.sh` `KV_PORT:-40100`(定制统一脚本沿用 start_vllm.sh);须避开 Mooncake AscendDirectTransport 随机端口范围(8 卡 ≥28000,16 卡 ≥36000 硬性下限);**<40000 WARN 推荐高段**(hostNetwork 下 pod 与节点其他进程共享端口空间,实测 3xxxx 段 kv_port+13=36013 被带外进程占用致单实例崩溃,同配置对照实例成功) | kv_port 冲突间歇性 `zmq.error.ZMQError: Address already in use` |
 | H20 | decode 探针探本地 /health | pd 标准布局: `health_check_decode.sh` 始终探本地(127.0.0.1),**无 group 首 server(master)解析**;定制统一脚本布局沿用 health_check.sh `VLLM_ROLE != decode` 条件包裹原逻辑 | decode 探 group master 跨节点不通,readiness 永久失败 |
 

@@ -2,7 +2,7 @@
 
 本文件补充 SKILL.md 中步骤 4 的**新版在线服务部署**各字段说明,覆盖两种部署方式:
 - **方式 B — 控制台手动部署**(第一节,一步步点击操作指导,供用户不提供 Token 时使用)
-- **方式 A — API 自动部署**(第二节起,CreateInferService API 字段详解,供 `create_infer_service.py` 使用)
+- **方式 A — API 自动部署**(请求体结构与映射矩阵见第三/六节;实际 CreateInferService API 调用委托 `huawei-cloud-modelarts-infer2-management` skill)
 
 新版在线服务通过 API 或控制台直接部署,已废弃旧版"创建 AI 应用 + 部署在线服务"两步式流程。**字段名以 API 文档/API Explorer 为准**,本文为参考骨架。
 
@@ -69,7 +69,7 @@
 
 > **PD 分离 routeserver 单元探针语义**: startup/liveness 查 route-server 进程;readiness 探 RouteServer HTTP 端点 `/internal/worker/readiness`(判定 prefill≥1 且 decode≥1 就绪,后端未就绪前入口不接流量);prefill/decode 单元使用各自专用探针脚本(`health_check_prefill.sh`/`health_check_decode.sh`)。
 
-> **启动延迟(initial delay)设置 300 秒**(超时 60s、周期 60s),**失败次数(failureThreshold)设置为 300**(周期 60s ≈ 18000s/300 分钟容忍窗口)——vLLM V1 引擎首次启动需编译 IR + 捕获 CUDAGraph,耗时 5~10 分钟;探针过早探测超时 → 实例被杀 → 重启 → 重新编译 → 死循环。启动延迟 + 大失败阈值双保险,彻底规避重启循环。
+> **启动延迟(initial delay)设置 60 秒**(超时 60s、周期 60s),**失败次数(failureThreshold)设置为 300**(周期 60s ≈ 18000s/300 分钟容忍窗口)——vLLM V1 引擎首次启动需编译 IR + 捕获 CUDAGraph,耗时 5~10 分钟;探针过早探测超时 → 实例被杀 → 重启 → 重新编译 → 死循环。启动延迟 + 大失败阈值双保险,彻底规避重启循环。
 
 | 启动命令 | 容器启动命令(code 目录已挂载到 `/home/ma-user/code/`) | `bash /home/ma-user/code/start_vllm[_<role>].sh`(single=start_vllm.sh;multi_node/pd 按单元指向 start_vllm_<role>.sh;**必须用 bash**,禁用 `sh`,脚本使用 bash 数组) |
 
@@ -108,20 +108,6 @@
 | **single** 单节点 | 1(默认)或 M | 1 | role-1 | 1 | 无 | 无需环境变量(`TP_SIZE` 脚本按卡数自动推导;`MODEL_NAME` 建议填,非必填) |
 | **multi_node** 多节点 | 1(默认)或 M | **2** | master / worker | master=1, worker=N-1(N=data-parallel-size,用户选;N=2 时 master=1 + worker=1) | **强亲和=同一超节点(亲和组=N)** | ModelArts 注入 `GLOBAL_RANK_TABLE_FILE_PATH`(rank table JSON 路径)与 `POD_IP`(当前节点 IP);脚本经 `get_master_ip.py 0` 读 rank table group 0 取 master IP,与 `POD_IP` 比较判定 master/worker 角色;`DATA_PARALLEL_SIZE=N` 由脚本按方案固定填入,worker 追加 `--headless` |
 | **pd** PD 分离 | 1(默认)或 M | **3**(同一部署单元内) | routeserver / prefill / decode | routeserver count=1, prefill count=跨节点数(PP 节点数或 DP 节点数), decode count=跨节点数(DP 节点数);实例规格 npu=每实例单节点内所有并行度乘积(TP×PCP 或 TP×DCP) | 无 | **routeserver 单元: 专属池用 custom_spec card=0 替代 flavor(资源池无 0 卡预置规格),公共池用预置 CPU 规格 flavor(vcpus≥4/内存≥16GB),单元运行 RouteServer 单例(singleton/PD/pipeline,不运行 vllm serve)**;`recovery=Instance`+`termination_grace=1s` 三种形态所有推理单元共用;**同一部署单元内 3 个推理单元 cmd 各自指向专用脚本 `start_vllm_routeserver.sh`/`start_vllm_prefill.sh`/`start_vllm_decode.sh`,角色由脚本文件名区分,无需注入 `VLLM_ROLE`**(PORT 已在脚本内按角色内置默认值 routeserver=8080/prefill=8080/decode=7100) |
-
-## 二、API 端点与鉴权(方式 A)
-
-| 项 | 值 |
-|----|-----|
-| 创建在线服务 | `POST /v2/{project_id}/services` |
-| 查询服务列表 | `GET /v2/{project_id}/services` |
-| 查询服务详情 | `GET /v2/{project_id}/services/{service_id}` |
-| 删除服务 | `DELETE /v2/{project_id}/services/{service_id}`(路径以 API 文档为准) |
-| 扩缩容 | UpdateInferDeploymentScale(路径以 API 文档为准) |
-| 鉴权 | 请求头 `Authorization: Bearer <IAM Token>`(有效期 24h)或 AK/SK 签名 |
-| 权限 | `modelarts:service:create`(Write)/ `modelarts:service:get`(Read) |
-
-> **注意**: 公有云新版 API 使用 `/v2`;旧版/HCS 私有化版本使用 `/v1/{project_id}/services` 的 `config[]` 结构,两者不能混用。本 skill 以 `/v2` 新版为准。
 
 ## 三、请求体结构(顶层平铺)
 
@@ -162,9 +148,9 @@
           "files": [
             {"address": "obs://my-bucket/llm/code", "mount_path": "/home/ma-user/code/", "source": "OBS", "type": "FILE", "read_only": true, "host_cache": true}
           ],
-          "liveness_health": {"check_method": "EXEC", "cmd": "bash /home/ma-user/code/health_check_routeserver.sh liveness", "failure_threshold": 300, "initial_delay_seconds": 300, "period_seconds": 60, "protocol": "HTTP", "timeout_seconds": 60},
-          "readiness_health": {"check_method": "EXEC", "cmd": "bash /home/ma-user/code/health_check_routeserver.sh readiness", "failure_threshold": 300, "initial_delay_seconds": 300, "period_seconds": 60, "protocol": "HTTP", "timeout_seconds": 60},
-          "startup_health": {"check_method": "EXEC", "cmd": "bash /home/ma-user/code/health_check_routeserver.sh startup", "failure_threshold": 300, "initial_delay_seconds": 300, "period_seconds": 60, "protocol": "HTTP", "timeout_seconds": 60},
+          "liveness_health": {"check_method": "EXEC", "cmd": "bash /home/ma-user/code/health_check_routeserver.sh liveness", "failure_threshold": 300, "initial_delay_seconds": 60, "period_seconds": 60, "protocol": "HTTP", "timeout_seconds": 60},
+          "readiness_health": {"check_method": "EXEC", "cmd": "bash /home/ma-user/code/health_check_routeserver.sh readiness", "failure_threshold": 300, "initial_delay_seconds": 60, "period_seconds": 60, "protocol": "HTTP", "timeout_seconds": 60},
+          "startup_health": {"check_method": "EXEC", "cmd": "bash /home/ma-user/code/health_check_routeserver.sh startup", "failure_threshold": 300, "initial_delay_seconds": 60, "period_seconds": 60, "protocol": "HTTP", "timeout_seconds": 60},
           "recovery": "Instance"
         },
         {
@@ -177,9 +163,9 @@
           "files": [
             {"address": "obs://my-bucket/llm/code", "mount_path": "/home/ma-user/code/", "source": "OBS", "type": "FILE", "read_only": true, "host_cache": true}
           ],
-          "liveness_health": {"check_method": "EXEC", "cmd": "bash /home/ma-user/code/health_check_prefill.sh liveness", "failure_threshold": 300, "initial_delay_seconds": 300, "period_seconds": 60, "protocol": "HTTP", "timeout_seconds": 60},
-          "readiness_health": {"check_method": "EXEC", "cmd": "bash /home/ma-user/code/health_check_prefill.sh readiness", "failure_threshold": 300, "initial_delay_seconds": 300, "period_seconds": 60, "protocol": "HTTP", "timeout_seconds": 60},
-          "startup_health": {"check_method": "EXEC", "cmd": "bash /home/ma-user/code/health_check_prefill.sh startup", "failure_threshold": 300, "initial_delay_seconds": 300, "period_seconds": 60, "protocol": "HTTP", "timeout_seconds": 60},
+          "liveness_health": {"check_method": "EXEC", "cmd": "bash /home/ma-user/code/health_check_prefill.sh liveness", "failure_threshold": 300, "initial_delay_seconds": 60, "period_seconds": 60, "protocol": "HTTP", "timeout_seconds": 60},
+          "readiness_health": {"check_method": "EXEC", "cmd": "bash /home/ma-user/code/health_check_prefill.sh readiness", "failure_threshold": 300, "initial_delay_seconds": 60, "period_seconds": 60, "protocol": "HTTP", "timeout_seconds": 60},
+          "startup_health": {"check_method": "EXEC", "cmd": "bash /home/ma-user/code/health_check_prefill.sh startup", "failure_threshold": 300, "initial_delay_seconds": 60, "period_seconds": 60, "protocol": "HTTP", "timeout_seconds": 60},
           "recovery": "Instance"
         },
         {
@@ -192,9 +178,9 @@
           "files": [
             {"address": "obs://my-bucket/llm/code", "mount_path": "/home/ma-user/code/", "source": "OBS", "type": "FILE", "read_only": true, "host_cache": true}
           ],
-          "liveness_health": {"check_method": "EXEC", "cmd": "bash /home/ma-user/code/health_check_decode.sh liveness", "failure_threshold": 300, "initial_delay_seconds": 300, "period_seconds": 60, "protocol": "HTTP", "timeout_seconds": 60},
-          "readiness_health": {"check_method": "EXEC", "cmd": "bash /home/ma-user/code/health_check_decode.sh readiness", "failure_threshold": 300, "initial_delay_seconds": 300, "period_seconds": 60, "protocol": "HTTP", "timeout_seconds": 60},
-          "startup_health": {"check_method": "EXEC", "cmd": "bash /home/ma-user/code/health_check_decode.sh startup", "failure_threshold": 300, "initial_delay_seconds": 300, "period_seconds": 60, "protocol": "HTTP", "timeout_seconds": 60},
+          "liveness_health": {"check_method": "EXEC", "cmd": "bash /home/ma-user/code/health_check_decode.sh liveness", "failure_threshold": 300, "initial_delay_seconds": 60, "period_seconds": 60, "protocol": "HTTP", "timeout_seconds": 60},
+          "readiness_health": {"check_method": "EXEC", "cmd": "bash /home/ma-user/code/health_check_decode.sh readiness", "failure_threshold": 300, "initial_delay_seconds": 60, "period_seconds": 60, "protocol": "HTTP", "timeout_seconds": 60},
+          "startup_health": {"check_method": "EXEC", "cmd": "bash /home/ma-user/code/health_check_decode.sh startup", "failure_threshold": 300, "initial_delay_seconds": 60, "period_seconds": 60, "protocol": "HTTP", "timeout_seconds": 60},
           "recovery": "Instance"
         }
       ]
@@ -210,13 +196,12 @@
 
 > **多节点结构要点(与 PD 的差异)**: 多节点(multi_node)用 **2 个 unit_configs**(master count=1 + worker count=N-1,N=data-parallel-size 用户选;`group_configs[].count=1` 单副本)。**平台把 unit_configs[].count 解释为单元内资源实例数**(非单元副本数/group 级实例数);平台不会自动注入 `NODE_RANK`/`MASTER_ADDR`/`VC_WORKER_HOSTS` 等组网变量——**start_vllm.sh/get_master_ip.py 需自带确定性主从判定**(get_master_ip.py 优先读 `MASTER_ADDR`,其次 `VC_WORKER_HOSTS` 取第一个 IP 为 master,多网卡按本机 IP 遍历比较,禁止退回 127.0.0.1 导致全部实例判为 worker)。上方 JSON 示例是 **PD 分离三单元结构**(单部署单元内 routeserver + prefill + decode 三个推理单元);multi_node 用 2 个 unit_configs(master + worker);PD 分离用 3 个 unit_configs(routeserver + prefill + decode)。
 
-> **⚠️ A5(snt9e/950 系列)特殊字段(强制,与 A2/A3 差异)**: 上方 JSON 骨架与字段说明是在 **A2(910B)/A3(910C)资源池**上验证过的。本次 A5(950 系列 `ascend-snt9e`)控制台实际创建请求体相比 A2/A3 骨架,**多出以下字段**——部署到 A5 资源池时必须补充(推荐直接用 `create_infer_service.py create --chip-model a5`,脚本自动注入;或 `--raw-json` 手工构造时逐项核对)。**非 A5 场景(a2/a3)保持原骨架,不注入这些字段**。
+> **⚠️ A5(snt9e/950 系列)特殊字段(强制,与 A2/A3 差异)**: 上方 JSON 骨架与字段说明是在 **A2(910B)/A3(910C)资源池**上验证过的。本次 A5(950 系列 `ascend-snt9e`)控制台实际创建请求体相比 A2/A3 骨架,**多出以下字段**——部署到 A5 资源池时必须补充(执行方式 A 时经 infer2-management skill 创建并指定 chip-model a5,自动注入对应字段;手工构造请求体时逐项核对)。**非 A5 场景(a2/a3)保持原骨架,不注入这些字段**。
 
 | 字段位置 | A5 取值 | 说明 |
 |---------|--------|------|
 | 顶层 `tags` | `[]` | A5 请求体实测必带空数组 |
 | 顶层 `schedule` | `[]` | A5 请求体实测必带空数组 |
-| 顶层 `log_configs` | `[{"status":"OFF","type":"STDOUT"},{"status":"OFF","type":"EVENT"},{"status":"OFF","type":"FILE","files":[]}]` | A5 请求体实测必带 |
 | `group_configs[].workload_type` | `"LWS"` | A5 轻量服务调度策略(LWS);A2/A3 骨架无此字段 |
 | `group_configs[].async_scheduling` | `true` | **资源不足时异步排队而非立即 8118 拒绝**;所有芯片骨架默认注入(A2/A3/A5 统一),控制台部署时资源不足任务进入排队等待,资源释放后自动调度 |
 | `group_configs[].priority` | `1` | 调度优先级 |
@@ -259,12 +244,12 @@
 | `unit_configs[].name` | 是 | String | 单元名称。**single**: `role-1`;**multi_node**: `master` + `worker`(2 个推理单元);**PD 分离**: `routeserver`/`prefill`/`decode`(同一部署单元内)。**命名规范**: 只允许 0-16 字符,仅小写字母/数字/连字符 `-`,且以字母或数字开头结尾——**大写 `Prefill`/`Decode` 报 400** |
 | `unit_configs[].count` | 是 | Integer | **单元内资源实例数(实例数,非节点数)**: single=1;**multi_node: master=1, worker=N-1**(N=data-parallel-size,用户选;N=2 时 master=1 + worker=1);PD 分离: routeserver=1, prefill=跨节点数(PP 节点数或 DP 节点数,以文档为准), decode=跨节点数(DP 节点数) |
 | `unit_configs[].role` | 否 | String | 角色: `COMMON` |
-| `unit_configs[].flavor` | 是(专属池非 routeserver)/ 否(专属池 routeserver 用 custom_spec)/ 是(公共池全部单元含 routeserver) | String | **推理实例规格**: **专属池**从**查询纳管资源池详情(ShowInferServiceCluster)** `GET /v2/{project_id}/services/clusters/{pool_id}` 获取(见 SKILL.md 步骤 0 第 ⑦ 条): 响应 `flavors[]` 中按 `ascend.npu`(实际使用卡数,一般 `card=npu`,A3 `card×2=npu`;**以 `npu` 为准**)选所需卡数条目,取其 `id`(如 `modelarts.vm.arm.16u.64g.npu.16snt9c`);**公共池**从 `GET /v2/{project_id}/services/flavors?type=MANAGED` 响应 `data[]` 中 `category=ASCEND` 按 `ascend.npu` 取(routeserver 选 `category=CPU` 且 `vcpus≥4`/内存≥16GB,`sold_out=true` 剔除,见 `references/api-deployment-guide.md` §4.4)。**禁止从节点规格推导**(前缀 `vm`/`bm` 与内存取整档无法从节点规格得出);**禁止填资源池节点规格**(如 `modelarts.bm.npu.arm.ssd`——这是 ECS 物理机 flavor,报 `400 ModelArts.6404 Flavor not found`)。**PD 分离 routeserver 单元例外**: routeserver 不消耗 NPU 卡——**专属池**资源池无 0 卡预置 flavor,必须用 `custom_spec`(JSON,`card=0.0` + `cpu`/`memory`/`arch`)替代 `flavor`(`recovery=Instance`+`termination_grace=1s` 与其他单元一致,骨架统一注入,不特殊化;方式 A 用 `--routeserver-custom-spec '<JSON>'` 自动注入);**公共池**不支持自定义规格,routeserver 用预置 CPU 规格 flavor(vcpus≥4/内存≥16GB) |
+| `unit_configs[].flavor` | 是(专属池非 routeserver)/ 否(专属池 routeserver 用 custom_spec)/ 是(公共池全部单元含 routeserver) | String | **推理实例规格**: **专属池**从**查询纳管资源池详情(ShowInferServiceCluster)** `GET /v2/{project_id}/services/clusters/{pool_id}` 获取(见 SKILL.md 步骤 0 第 ⑦ 条): 响应 `flavors[]` 中按 `ascend.npu`(实际使用卡数,一般 `card=npu`,A3 `card×2=npu`;**以 `npu` 为准**)选所需卡数条目,取其 `id`(如 `modelarts.vm.arm.16u.64g.npu.16snt9c`);**公共池**从 `GET /v2/{project_id}/services/flavors?type=MANAGED` 响应 `data[]` 中 `category=ASCEND` 按 `ascend.npu` 取(routeserver 选 `category=CPU` 且 `vcpus≥4`/内存≥16GB,`sold_out=true` 剔除,见 SKILL.md API 部署前置校验第 1.5 条)。**禁止从节点规格推导**(前缀 `vm`/`bm` 与内存取整档无法从节点规格得出);**禁止填资源池节点规格**(如 `modelarts.bm.npu.arm.ssd`——这是 ECS 物理机 flavor,报 `400 ModelArts.6404 Flavor not found`)。**PD 分离 routeserver 单元例外**: routeserver 不消耗 NPU 卡——**专属池**资源池无 0 卡预置 flavor,必须用 `custom_spec`(JSON,`card=0.0` + `cpu`/`memory`/`arch`)替代 `flavor`(`recovery=Instance`+`termination_grace=1s` 与其他单元一致,骨架统一注入,不特殊化;方式 A 用 `--routeserver-custom-spec '<JSON>'` 自动注入);**公共池**不支持自定义规格,routeserver 用预置 CPU 规格 flavor(vcpus≥4/内存≥16GB) |
 | `unit_configs[].cmd` | 是 | String | 启动命令 `bash /home/ma-user/code/start_vllm[_<role>].sh`(standard 角色名映射专用脚本,单 role 用 start_vllm.sh;非标准名回退统一脚本,经 --role-extra-json 覆盖) |
 | `unit_configs[].envs` | 否 | Object | 环境变量(**标准三形态无需注入**:pd 角色由 cmd 指向 `start_vllm_<role>.sh` 区分,`PORT` 已在脚本内按角色内置默认值;multi_node/pd 节点主从角色由 `get_master_ip.py` 读 rank table 自动判定;pd routeserver 单元可选注入 `PREFILLER_HOSTS_ENV` 等兜底,及 `PREFILL_DP_SIZE`/`DECODE_DP_SIZE` master 集合模式——默认 1=独立引擎全部实例路由,仅 MoE 单引擎跨实例 DP 传实例数) |
 | `unit_configs[].image` | **是** | Object | SWR 镜像: `source`=SWR、`swr_path`=SWR_IMAGE_ADDRESS |
 | `unit_configs[].files[]` | 是 | Array | code 目录挂载: `address`=CODE_OBS_PATH、`mount_path`=`/home/ma-user/code/`、`type`=FILE、`read_only`=true、**`host_cache`=true(本地加速,OBS 挂载缓存到主机本地;所有芯片 A2/A3/A5 统一开启)** |
-| `unit_configs[].{startup,liveness,readiness}_health` | 是 | Object | 探针: `check_method`=EXEC、`cmd`、**`failure_threshold`=300、`initial_delay_seconds`=300、`period_seconds`=60**、`timeout_seconds`=60 |
+| `unit_configs[].{startup,liveness,readiness}_health` | 是 | Object | 探针: `check_method`=EXEC、`cmd`、**`failure_threshold`=300、`initial_delay_seconds`=60、`period_seconds`=60**、`timeout_seconds`=60 |
 | `unit_configs[].recovery` | 否 | String | 恢复策略: `Instance`(所有推理单元统一,含 PD 分离 routeserver);`termination_grace` 统一 `{"termination_grace_period_seconds":1}`(骨架默认注入所有单元) |
 | `runtime_config.service_invoke` | 是 | Object | `auth_type`=NONE/TOKEN/API_KEY、**`port`=8080(必须与启动脚本一致)**、`protocol`=HTTP |
 | `runtime_config.service_limit` | 是 | Object | `request_timeout`=300、`request_size_limit`=20、**`rate_limit` 必填** |
@@ -297,7 +282,7 @@
 | 就绪探针 | `bash /home/ma-user/code/health_check[_<role>].sh readiness` | 服务就绪判定,失败移出流量端点 |
 | 存活探针 | `bash /home/ma-user/code/health_check[_<role>].sh liveness` | 运行期查进程,失败重启容器 |
 
-> **启动延迟(initial delay)设置 300 秒,失败次数(failureThreshold)自动设置为 300**(超时 60s、周期 60s;失败次数 300 × 周期 60s ≈ 18000s/300 分钟容忍窗口)——vLLM V1 引擎首次启动需编译 IR + 捕获 CUDAGraph,耗时可达 5~10 分钟;探针过早探测超时 → 实例被杀 → 重启 → 重新编译 → 死循环(详见常见问题排查"服务反复重启")。启动延迟 + 大失败阈值双保险,彻底规避重启循环。
+> **启动延迟(initial delay)设置 60 秒,失败次数(failureThreshold)自动设置为 300**(超时 60s、周期 60s;失败次数 300 × 周期 60s ≈ 18000s/300 分钟容忍窗口)——vLLM V1 引擎首次启动需编译 IR + 捕获 CUDAGraph,耗时可达 5~10 分钟;探针过早探测超时 → 实例被杀 → 重启 → 重新编译 → 死循环(详见常见问题排查"服务反复重启")。启动延迟 + 大失败阈值双保险,彻底规避重启循环。
 
 ## 六、3 种部署形式 → 请求体映射矩阵
 
@@ -310,21 +295,6 @@
 | **pd** PD 分离 | 1(默认)或 M | **3 个: routeserver + prefill + decode**,各 `count`按形态自适应(routeserver=1, prefill=跨节点数(PP 节点数或 DP 节点数), decode=跨节点数(DP 节点数);实例规格 npu=每实例单节点内所有并行度乘积 TP×PCP 或 TP×DCP) | cmd 各自指向 `start_vllm_routeserver.sh`/`start_vllm_prefill.sh`/`start_vllm_decode.sh`(无需注入任何 envs,PORT 已在脚本内按角色内置默认值;routeserver 单元运行 RouteServer 单例(singleton/PD/pipeline),不运行 vllm serve) |
 
 > 详细场景决策依据见 `references/deployment-form-decision.md`。**部署形式已固定在生成的脚本中,无需也不应再传 `DEPLOY_FORM` 环境变量**。
-
-## 七、配套 API 与生命周期管理
-
-| 操作 | API | create_infer_service.py 子命令 |
-|------|-----|-------------------------------|
-| 创建服务 | `POST /v2/{project_id}/services` | `create` |
-| 查询服务列表 | `GET /v2/{project_id}/services` | `list` |
-| 查询服务详情(状态 + 调用端点) | `GET /v2/{project_id}/services/{service_id}` | `show` |
-| 删除服务 | `DELETE /v2/{project_id}/services/{service_id}` | `delete` |
-| 扩缩容 | UpdateInferDeploymentScale | `scale` |
-| 切换部署版本 | SwitchInferDeploymentVersion | — |
-
-服务状态取值: `DEPLOYING`(部署中)/ `RUNNING`(运行中)/ `STOPPED` / `FAILED`(失败)/ `DELETING` / `UPGRADING` / `CONCERNING`。
-
-调用端点: 服务详情返回 `access_address`(公网调用 URL)或 `internal_path`(内网),大模型服务追加 `/v1/chat/completions` 即 OpenAI 兼容端点。
 
 ## 八、关键约束与限制
 
@@ -341,7 +311,7 @@
 | 创建 API 返回 401/403 | IAM Token 失效(24h)或权限不足(缺 modelarts:service:create);重新获取 Token / 确认权限 |
 | 创建 API 返回 4xx(参数错误) | `roles[]` 请求体字段名与当前 API 版本不符;在 API Explorer 生成完整请求体,用 `--raw-json` 传入 |
 | 服务一直"部署中" | 查看实例日志,重点看模型加载是否完成、探针是否通过;`show` 轮询状态 |
-| 实例反复重启 | 探针 startup 延迟过短;确认启动延迟 300s 与失败次数 300 已配置 |
+| 实例反复重启 | 探针 startup 延迟过短;确认启动延迟 60s 与失败次数 300 已配置 |
 | 启动报 CANN/驱动错误 | 镜像 tag 与资源池昇腾版本不兼容,换用匹配的镜像版本 |
 | OOM | 调小 MAX_MODEL_LEN / GPU_MEM_UTIL,或增加卡数 |
 | 跨节点 TP(multi_node)报业务错误 | 超节点亲和组实例数未配置或不等于 N,改为 N(实例数: 跨节点子场景 N=跨节点数,单节点多实例子场景 N=实例数) |
@@ -364,7 +334,7 @@
 | 健康检查(PD 分离) | 无 | **三层探针**(prefill/decode: startup/liveness 查 vllm 进程,readiness 调用 `get_master_ip.py` 取 master IP 探 `/health`;routeserver: startup/liveness 查 route-server 进程,readiness 探 RouteServer `/internal/worker/readiness`,判定 prefill≥1 且 decode≥1 就绪) | 入口 readiness 经 RouteServer 判定后端就绪度,后端未就绪前不接流量,规避 PD 分离启动慢导致的重启循环 |
 | 新增文件 | 无 | `start_vllm.sh`、`health_check.sh`、`get_master_ip.py`(multi_node) | ModelArts 平台要求 |
 | 文件存储挂载 | 无 | OBS `model/` 与 `code/` 同级,挂载到容器内 | 权重与脚本分离 |
-| 探针配置 | 无 | 路径 /health、端口 8080、启动延迟 300s、超时 60s、周期 60s、失败次数 300 | 规避 vLLM V1 首启 5~10 分钟导致的重启循环 |
+| 探针配置 | 无 | 路径 /health、端口 8080、启动延迟 60s、超时 60s、周期 60s、失败次数 300 | 规避 vLLM V1 首启 5~10 分钟导致的重启循环 |
 | 环境变量 | 文档给定 | 同文档;健康检查失败次数自动设 300(首启容忍窗口) | 规避 ModelArts 探针误杀重启循环 |
 | 启动命令执行 | 任意 shell | **`bash /home/ma-user/code/start_vllm.sh`**(code 目录挂载到容器后;禁用 `sh`) | bash 数组语法 `sh` 不识别 |
 | 脚本内文件引用 | 任意 | `$(dirname "$0")` 相对定位,禁硬编码 `/code/` | 挂载路径由用户配置决定 |

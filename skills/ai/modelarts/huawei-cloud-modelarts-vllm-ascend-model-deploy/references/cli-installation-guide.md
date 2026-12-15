@@ -1,6 +1,6 @@
 # CLI Installation Guide — KooCLI (hcloud)
 
-本 skill 的核心部署操作默认使用 Python 脚本(`scripts/`)与 curl。KooCLI(hcloud)为**可选替代方式**，用于以 CLI 命令执行同等操作（如 `hcloud ModelArts CreateInferService`）。本指南覆盖 KooCLI 的安装、凭据配置、验证与故障排查。
+本 skill 的核心部署操作默认使用 Python 脚本(`scripts/`)与 curl;ModelArts 推理 2.0 API(V2 InferService)经 `huawei-cloud-modelarts-infer2-management` skill 以 raw REST 调用(hcloud CLI 当前不支持 V2 推理 API)。KooCLI(hcloud)仅用于本 skill 辅助场景的 CLI 安装、凭据配置、验证与故障排查。
 
 ## 目录
 
@@ -116,7 +116,7 @@ hcloud configure init --cli-profile prod
 hcloud configure list
 
 # 使用指定配置
-hcloud ModelArts CreateInferService --cli-profile=dev --cli-region=cn-north-4 ...
+hcloud ECS NovaListServers --cli-profile=dev --cli-region=cn-north-4  # 示例: hcloud 通用命令指定 profile/region
 ```
 
 ---

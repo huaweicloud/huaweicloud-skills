@@ -30,6 +30,9 @@ def parse_args():
     parser.add_argument("--prompt", default="你好,请介绍一下你自己", help="测试 prompt")
     parser.add_argument("--max-tokens", type=int, default=256, help="最大生成 token 数")
     parser.add_argument("--temperature", type=float, default=0.7, help="采样温度")
+    if len(sys.argv) == 1:
+        parser.print_help()
+        sys.exit(0)
     return parser.parse_args()
 
 

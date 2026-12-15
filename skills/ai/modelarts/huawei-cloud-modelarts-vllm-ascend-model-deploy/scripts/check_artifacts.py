@@ -785,7 +785,7 @@ def c18_first_unit_not_worker_decode(ctx):
 
     本检查扫描 start_vllm.sh 的角色判定逻辑,确保 VLLM_ROLE=worker 或
     VLLM_ROLE=decode 不被设为第一推理单元(通过脚本角色分支顺序推断)。
-    实际请求体层校验由 create_infer_service.py validate_request_body() 承载,
+    实际请求体层校验由 huawei-cloud-modelarts-infer2-management skill 承接,
     本检查作为产物侧补充(产物脚本不含 unit_configs 顺序信息,仅做角色分支存在性校验)。
     """
     deploy_form = ctx["deploy_form"]
@@ -1922,6 +1922,9 @@ def parse_args():
                         "超出即崩 'To serve at least one request with the model's max seq "
                         "len (N), X GiB is needed, larger than the available KV cache memory';"
                         "实测上限优先于文档示例值(文档示例值本身可能超上限)")
+    if len(sys.argv) == 1:
+        p.print_help()
+        sys.exit(0)
     return p.parse_args()
 
 

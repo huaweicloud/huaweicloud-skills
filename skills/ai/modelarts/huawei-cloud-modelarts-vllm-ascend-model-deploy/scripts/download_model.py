@@ -28,6 +28,9 @@ def parse_args():
     parser.add_argument("--revision", default="main", help="分支或 tag,默认 main")
     parser.add_argument("--hf-mirror", action="store_true",
                         help="使用 HF_ENDPOINT=https://hf-mirror.com 镜像下载")
+    if len(sys.argv) == 1:
+        parser.print_help()
+        sys.exit(0)
     return parser.parse_args()
 
 

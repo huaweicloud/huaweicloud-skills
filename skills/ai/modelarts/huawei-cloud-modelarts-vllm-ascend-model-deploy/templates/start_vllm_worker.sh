@@ -314,10 +314,12 @@ print(data.get("topo_file_path", ""))
         echo "${nid}" >&2
     fi
 
-    # 5) NPU ID ↔ Chip Phy-ID 文件名映射修正(A5 PD 分离 RoCE 场景必需)
-    # generate_ep.py 按 hccl_rootinfo.json 的 device_id(可能为 Chip Phy-ID 如 32-39)命名
-    # ub_endpoint_npu_<device_id>.json,但 vllm-ascend 按 NPU ID(0-7)索引文件 → 文件名错位
-    # fix_ub_endpoint.py 用 npu-smi info -m 建立映射,删除不存在的 + 按 NPU ID 重命名
+    # 5) hixlep endpoint 文件名对齐 vLLM visible_device_index(A5 PD 分离 RoCE 场景必需)
+    # generate_ep.py 按 hccl_rootinfo.json 的 device_id(通常为 Chip Phy-ID 如 2/3/32-39)命名
+    # ub_endpoint_npu_<device_id>.json;vLLM 按 ASCEND_RT_VISIBLE_DEVICES 的编号读取同名文件
+    # fix_ub_endpoint.py 判定可见编号属于 Chip Phy-ID 还是 NPU ID:
+    #   同名文件已存在 → 保留;是 NPU ID → 用 npu-smi 映射把 Chip Phy-ID 文件重命名;
+    #   无法判定/缺文件 → 保留全部文件,避免误删导致 FileNotFoundError
     # 参考 wiki《A5 带Roce场景参数面部署》PD 分离 1p1d 单机 8 卡方案
     local fix_ep="${OFFLINE_PKG_DIR}/fix_ub_endpoint.py"
     if [ -f "${fix_ep}" ] && command -v npu-smi >/dev/null 2>&1; then

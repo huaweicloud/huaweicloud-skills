@@ -1,8 +1,8 @@
 ---
 name: huawei-cloud-modelarts-vllm-ascend-model-deploy
-description: "指导在华为云 ModelArts 推理平台通过 vLLM-Ascend 推理框架部署开源大语言模型(GLM/Qwen/DeepSeek/Llama 等)为昇腾 NPU 在线推理服务的完整流程。覆盖:确认模型后按 vllm-ascend 社区文档与用户确认部署形式(单机部署/多机部署/PD分离部署 3 种形式,统一单部署单元承载),从 HuggingFace/ModelScope 下载模型权重并上传 OBS、从 Quay.io 拉取 vllm-ascend 镜像并推送 SWR、按确认的部署形式选用专用脚本模板(single 一套;multi_node master/worker 两套;pd routeserver/prefill/decode 三套,每个推理单元使用自己的专用启动/探针脚本)生成启动/探针/角色识别脚本并上传 OBS、按 ModelArts 平台适配要点(端口 8080、OBS 挂载、bash 数组、探针命令检查、超节点亲和组)通过新版在线服务部署(二选一: 方式A 调用 CreateInferService API(POST /v2/{project_id}/services)自动部署 / 方式B 在 ModelArts 控制台按一步步点击指导手动部署;不再创建 AI 应用——该模块已废弃)、通过 OpenAI 兼容 API 调用验证。Triggers include: \"ModelArts 部署大模型/开源模型\", \"vllm-ascend\", \"昇腾 NPU 推理\", \"HuggingFace/ModelScope 模型上云\", \"OBS/SWR 镜像迁移\", \"大模型在线服务\", \"多机部署\", \"多副本部署\", \"PD 分离部署\", \"超节点亲和组\", \"新版在线服务\", \"CreateInferService\", \"控制台手动部署在线服务\"。当用户提到以上任一场景时都应使用本技能,即使没有明确说出'部署'二字。"
+description: "指导在华为云 ModelArts 推理平台通过 vLLM-Ascend 推理框架部署开源大语言模型(GLM/Qwen/DeepSeek/Llama 等)为昇腾 NPU 在线推理服务的完整流程。覆盖:确认模型后按 vllm-ascend 社区文档与用户确认部署形式(单机部署/多机部署/PD分离部署 3 种形式,统一单部署单元承载),从 HuggingFace/ModelScope 下载模型权重并上传 OBS、从 Quay.io 拉取 vllm-ascend 镜像并推送 SWR、按确认的部署形式选用专用脚本模板(single 一套;multi_node master/worker 两套;pd routeserver/prefill/decode 三套,每个推理单元使用自己的专用启动/探针脚本)生成启动/探针/角色识别脚本并上传 OBS、按 ModelArts 平台适配要点(端口 8080、OBS 挂载、bash 数组、探针命令检查、超节点亲和组)通过新版在线服务部署(二选一: 方式A 通过推理 2.0 管理 skill(`huawei-cloud-modelarts-infer2-management`)嵌套调用 CreateInferService API 自动部署 / 方式B 在 ModelArts 控制台按一步步点击指导手动部署;不再创建 AI 应用——该模块已废弃)、通过 OpenAI 兼容 API 调用验证。Triggers include: \"ModelArts 部署大模型/开源模型\", \"vllm-ascend\", \"昇腾 NPU 推理\", \"HuggingFace/ModelScope 模型上云\", \"OBS/SWR 镜像迁移\", \"大模型在线服务\", \"多机部署\", \"多副本部署\", \"PD 分离部署\", \"超节点亲和组\", \"新版在线服务\", \"CreateInferService\", \"控制台手动部署在线服务\"。当用户提到以上任一场景时都应使用本技能,即使没有明确说出'部署'二字。"
 tags: [huawei-cloud, modelarts, vllm-ascend, npu-inference, llm-deploy]
-triggers: [ModelArts 部署大模型, 开源模型, vllm-ascend, 昇腾 NPU 推理, HuggingFace, ModelScope 模型上云, OBS/SWR 镜像迁移, 大模型在线服务, 多机部署, 多副本部署, PD 分离部署, 超节点亲和组, 新版在线服务, CreateInferService, 控制台手动部署在线服务]
+triggers: [ModelArts 部署大模型, 开源模型, vllm-ascend, 昇腾 NPU 推理, HuggingFace, ModelScope 模型上云, OBS/SWR 镜像迁移, 大模型在线服务, 多机部署, 多副本部署, PD 分离部署, 超节点亲和组, 新版在线服务, 控制台手动部署在线服务]
 version: 1.1.1
 ---
 # ModelArts vLLM-Ascend 开源大模型部署
@@ -18,31 +18,29 @@ version: 1.1.1
 **步骤 1 模型权重准备** — 确认部署模型 → **确认资源规格(芯片型号 + TP 大小)** → 查模型文档 → 与用户确认部署形式(3 种形式 + 节点数 + 副本数 R 与实例数 N 两维独立)→ 确认权重就绪 → OBS
 **步骤 2 部署镜像准备** — 按模型文档+部署形式定版本/tag → 确认 SWR 就绪状态(已就绪: 记录地址 / 未就绪: 自行或代下载)→ 记录地址;**PD 分离另需准备 RouteServer 镜像(自备 SWR 地址,或由 skill 代下载 `quay.io/hwt2027/hw_rs:0.1.0` 上传,见 2.1)**
 **步骤 3 脚本准备** — 按确认的部署形式选用专用模板,填充模型文档参数 → 生成启动/探针脚本(single 为 `start_vllm.sh`/`health_check.sh`;multi_node/pd 为 `start_vllm_<role>.sh`/`health_check_<role>.sh`)→ **产物自检关卡(可用性硬性 + 性能软性,对照华为云最佳实践 + vllm-ascend 文档)** → OBS SDK 上传
-**步骤 4 新版在线部署** — 二选一: 方式A API 自动(`create_infer_service.py` 调 CreateInferService)/ 方式B 控制台手动(9 步点击指导)—— 直接以 SWR 镜像 + OBS 挂载部署,不再创建 AI 应用(该模块已在平台废弃)
+**步骤 4 新版在线部署** — 二选一: 方式A API 自动(委托 `huawei-cloud-modelarts-infer2-management` skill 调 CreateInferService)/ 方式B 控制台手动(9 步点击指导)—— 直接以 SWR 镜像 + OBS 挂载部署,不再创建 AI 应用(该模块已在平台废弃)
 **步骤 5 验证服务就绪与获取调用端点** — 查询服务状态/调用端点 → 确认 RUNNING
 **步骤 6 调用验证** — OpenAI 兼容 API 调用 `/v1/chat/completions`
 
 > **安全编码规范(强制,所有工具调用必须遵守)**: 本 skill 涉及 curl/脚本/API 等多处工具调用,**任何传给工具的参数在拼接进命令前必须校验**,防止恶意输入被利用(对应安全扫描 TM1 工具参数滥用):
 > 1. **URL 白名单校验(强制)**: 任何 curl/HTTP 请求的目标 URL,**主机名必须在白名单内**才允许执行——白名单(后缀匹配,允许 `www.`/`api.` 等子域前缀): `docs.vllm.ai`、`quay.io`、`huggingface.co`、`modelscope.cn`(含 `www.modelscope.cn`/`api.modelscope.cn` 等子域)、`*.myhuaweicloud.com`(iam/obs/modelarts/swr 等华为云域名)、`127.0.0.1`/`localhost`(本地探活)。**白名单校验必须用后缀包含判断**(如 `host == 'modelscope.cn' or host.endswith('.modelscope.cn')`),**禁止用精确 `case` 匹配**——实测 `www.modelscope.cn` 会被 `case modelscope.cn` 拒绝,丢失 ModelScope 真实 API 子域。**不在白名单的 URL 一律拒绝执行**,改用 AskUserQuestion 请用户确认目标地址。模型文档/镜像地址等用户提供的 URL 必须校验 host 后使用,禁止直接拼进 curl/命令。
 > 2. **用户输入校验(强制)**: 模型名、OBS 路径、SWR 地址、服务名、workspace-id 等用户提供的输入,拼接进命令/请求体前必须先做**格式校验**(正则/白名单枚举,如服务名仅小写字母/数字/连字符、OBS 路径以 `obs://` 开头、SWR 地址形如 `swr.<region>.myhuaweicloud.com/<org>/<name>:<tag>`),**类型与格式不符的非法输入直接拒绝**,用 AskUserQuestion 让用户重新提供,禁止带病执行。**禁止静默修改用户输入**(如服务名含大写时擅自转小写提交、OBS 路径多/少末尾斜杠时擅自增删)——检测到非法输入时必须 AskUserQuestion 披露"输入含非法字符 X,建议改为 Y"让用户确认修正或重新提供,不得在未告知用户的情况下自行修改后提交。
-> 3. **禁止未校验拼接**: 禁止将用户输入直接拼进 shell 命令/JSON 请求体(如把 URL 拼进 `curl <url>`、把模型名拼进脚本参数)。脚本侧的参数校验参考 `scripts/create_infer_service.py`/`scripts/upload_code_to_obs.py` 的现有实现(非法参数 `sys.exit` 拒绝)。
+> 3. **禁止未校验拼接**: 禁止将用户输入直接拼进 shell 命令/JSON 请求体(如把 URL 拼进 `curl <url>`、把模型名拼进脚本参数)。脚本侧的参数校验参考 `scripts/upload_code_to_obs.py` 的现有实现(非法参数 `sys.exit` 拒绝)。
 > 4. **临时文件一律写入 `/tmp`(强制,不得污染 skill 本体)**: 运行本 skill 过程中产生的**任何临时文件**(含 token 的内联 Python 脚本、临时 JSON 请求体、临时日志/报告、调试脚本等)**必须写入 `/tmp/` 目录**(如 `/tmp/get_token_<随机后缀>.py`),**禁止写入 skill 本体目录**(`scripts/`/`templates/`/`references/` 及 skill 根目录)或部署产物目录以外的位置——临时文件不得影响 skill 原有的目录结构与功能,运行结束后可保留于 /tmp 由系统清理,无需回写 skill 目录。**调用 Python 脚本(尤其经 `sys.path.insert + import` 导入 `scripts/` 模块)必须设 `PYTHONDONTWRITEBYTECODE=1` 环境变量**(或 `python -B`),避免在 `scripts/` 下生成 `__pycache__/*.pyc` 字节码缓存污染 skill 目录。**Windows 环境注记(强制)**: Windows 上 python 的 `/tmp/...` 相对当前盘符解析(如 cwd 在 O: 盘 → `O:\tmp\`),而 bash 的 `/tmp` 映射 `D:/Cache/Temp`——两者不同路径;token 等临时文件跨 python/bash 交互时**必须显式绝对路径**(bash 经 `cygpath -w /tmp` 查实际映射),禁直接 `cat /tmp/<python 写的文件>`(实测 create 挂起 2 分钟即此因)。
-> 5. **敏感凭据脱敏(强制,禁止直接打印到控制台日志与对话输出)**: 本 skill 涉及的 **OBS AK/SK、IAM 用户名/密码、IAM Token、SWR 登录密钥** 等敏感凭据,**获取后一律不得原样打印到控制台日志/echo/printf/print 输出,也不得在 agent 对话输出中明文回显**。脚本/命令的日志输出涉及凭据时必须脱敏处理:① **完整值一律用占位符替代**(如 `OBS_SK=***`、`IAM_TOKEN=***`、`SWR_PASSWORD=***`,仅显示字段名/来源/长度等元信息,不显示原值);② **错误/异常信息中不得回显凭据**(如 `requests` 异常的 `e` 可能包含 URL/header,打印前剔除 `Authorization`/`X-Auth-Token`/`X-Subject-Token` 等敏感头);③ **请求体打印仅打印不含敏感字段的结构**(token 走请求头不进 body,ak/sk 不会写入请求体);④ **环境变量导出示例**(`export OBS_AK="<AK>"`/`export OBS_SK="<SK>"`/`export IAM_TOKEN=<token>`/`export SWR_PASSWORD="<登录密钥>"`)中 `<AK>`/`<SK>`/`<token>`/`<登录密钥>` 一律为**占位符**,实际值由用户从环境变量/600 权限文件/stdin 注入,**禁止在文档示例/对话输出中填入真实凭据值**;⑤ token 经 stdin 传递时(`echo "$SWR_PASSWORD" | docker login --password-stdin`)经管道直接送入子进程,**不进命令行 argv、不打印到 stdout/stderr**(脚本已合规);⑥ 用户误把明文凭据粘贴到对话后,提示"已检测到明文凭据,建议本次操作完成后在控制台轮换";⑦ **凭据文件读取禁止回显(强制,违反=凭据泄露)**: 用户提供凭据文件路径(如 `env.txt`)作为"凭据如何提供"的回答时,**该路径语义即为"避免凭据在对话中暴露"**——agent 必须**单条 Bash 命令内**完成"读取+export+传给脚本"全流程;**禁用经验字段名正则枚举**——用户凭据文件字段名可能含空格或前缀(如 `OBS endpoint`/`modelarts endpoint`/`domainName`/`userName`/`password`,非假定 `AK`/`SK`/`ENDPOINT` 精确字符串),且**凭据文件常是统一凭据库**(OBS/IAM/ModelArts endpoint 同文件),读取前必须**先列全部字段名**(`awk -F'[:：]' 'NF>=2 {print Qwen3.8-27B}' env.txt | sort -u` 仅显示字段名),列完后**按字段名全量映射到对应环境变量**(`AK`→`OBS_AK`/`SK`→`OBS_SK`/`OBS endpoint`→`OBS_ENDPOINT`/`modelarts endpoint`→`MA_ENDPOINT`/`domainName`→`IAM_DOMAIN`/`userName`→`IAM_USERNAME`/`password`→`IAM_PASSWORD`),**禁止凭经验枚举子集只取部分**(如只取 OBS 三件忽略 IAM/ModelArts endpoint),缺失映射即需后续步骤重新读文件;**禁止 Read 工具读取凭据文件后把内容写入对话输出**;agent 在对话中描述凭据时**只用占位符**(`OBS_SK=***(40 字符,来自 env.txt)`),**复述确认方案输入时凭据字段同样只用占位符**,不得以"记录关键信息"/"复述确认"为由罗列凭据原值;⑧ **凭据字段一律不进对话文本**:任何场景下(包括"复述确认"/"调试输出"/"错误排查"/"方案输入汇总")都不得回显凭据原值,只能描述字段名+来源+长度等元信息。
+> 5. **敏感凭据脱敏(强制,禁止直接打印到控制台日志与对话输出)**: 本 skill 涉及的 **OBS AK/SK、SWR 登录密钥** 等敏感凭据,**获取后一律不得原样打印到控制台日志/echo/printf/print 输出,也不得在 agent 对话输出中明文回显**。脚本/命令的日志输出涉及凭据时必须脱敏处理:① **完整值一律用占位符替代**(如 `OBS_SK=***`、`IAM_TOKEN=***`、`SWR_PASSWORD=***`,仅显示字段名/来源/长度等元信息,不显示原值);② **错误/异常信息中不得回显凭据**(如 `requests` 异常的 `e` 可能包含 URL/header,打印前剔除 `Authorization`/`X-Auth-Token`/`X-Subject-Token` 等敏感头);③ **请求体打印仅打印不含敏感字段的结构**(token 走请求头不进 body,ak/sk 不会写入请求体);④ **环境变量导出示例**(`export OBS_AK="<AK>"`/`export OBS_SK="<SK>"`/`export SWR_PASSWORD="<登录密钥>"`)中 `<AK>`/`<SK>`/`<token>`/`<登录密钥>` 一律为**占位符**,实际值由用户从环境变量/600 权限文件/stdin 注入,**禁止在文档示例/对话输出中填入真实凭据值**;⑤ token 经 stdin 传递时(`echo "$SWR_PASSWORD" | docker login --password-stdin`)经管道直接送入子进程,**不进命令行 argv、不打印到 stdout/stderr**(脚本已合规);⑥ 用户误把明文凭据粘贴到对话后,提示"已检测到明文凭据,建议本次操作完成后在控制台轮换";⑦ **凭据文件读取禁止回显(强制,违反=凭据泄露)**: 用户提供凭据文件路径(如 `env.txt`)作为"凭据如何提供"的回答时,**该路径语义即为"避免凭据在对话中暴露"**——agent 必须**单条 Bash 命令内**完成"读取+export+传给脚本"全流程;**禁用经验字段名正则枚举**——用户凭据文件字段名可能含空格或前缀(如 `OBS endpoint`/`modelarts endpoint`/`domainName`/`userName`/`password`,非假定 `AK`/`SK`/`ENDPOINT` 精确字符串),且**凭据文件常是统一凭据库**(OBS/IAM/ModelArts endpoint 同文件),读取前必须**先列全部字段名**(`awk -F'[:：]' 'NF>=2 {print Qwen3.8-27B}' env.txt | sort -u` 仅显示字段名),列完后**按字段名全量映射到对应环境变量**(`AK`→`OBS_AK`/`SK`→`OBS_SK`/`OBS endpoint`→`OBS_ENDPOINT`),**禁止凭经验枚举子集只取部分**(如只取 OBS 三件忽略 IAM/ModelArts endpoint),缺失映射即需后续步骤重新读文件;**禁止 Read 工具读取凭据文件后把内容写入对话输出**;agent 在对话中描述凭据时**只用占位符**(`OBS_SK=***(40 字符,来自 env.txt)`),**复述确认方案输入时凭据字段同样只用占位符**,不得以"记录关键信息"/"复述确认"为由罗列凭据原值;⑧ **凭据字段一律不进对话文本**:任何场景下(包括"复述确认"/"调试输出"/"错误排查"/"方案输入汇总")都不得回显凭据原值,只能描述字段名+来源+长度等元信息。
 > **关键原则(镜像与脚本的共同前提)**: 步骤 2(镜像)与步骤 3(脚本)都必须**先根据用户确认的模型,在 vllm-ascend 模型适配文档(`https://docs.vllm.ai/projects/ascend/zh-cn/latest/tutorials/models/`)中定位该模型页面**,从页面提取镜像版本/tag 要求、启动命令示例与**支持的部署形式**(单节点 / 多节点 / PD 分离),再据此拉镜像、写脚本。禁止脱离模型文档凭经验猜 tag、猜部署形式或套用通用命令。
 > **产物生成前置校验(强制,违反=产物作废)**: 生成任何部署产物(`start_vllm.sh` / `health_check.sh` / `probe.sh` / `DEPLOY_GUIDE.md` / 部署指导文本 / API 请求体)前,**必须重新 Read/grep 本 SKILL.md 对应章节 + `templates/` 下实际模板文件,以磁盘当前内容为准**。所有确定性取值(健康检查失败次数、启动延迟、端口、探针脚本文件名、挂载路径、`TP_SIZE` 推导规则、镜像 tag、环境变量清单)**必须来自本 skill 文件或模型适配文档**——**禁止凭经验/记忆/常识填写**(例如健康检查失败次数是 skill 规定的 300 而非 K8s 默认 3;探针脚本 single 是 `health_check.sh`/multi_node 与 pd 是 `health_check_<role>.sh` 而非旧的 `probe.sh`)。若产物中的任何数值/文件名/取值与 skill 当前文件不一致,该产物无效,必须按 skill 实际内容重写。**本 skill 文件可能被外部更新**(SKILL.md/模板/references 的时间戳会变),每次生成前必须核对当前文件,不得假设内容与上次会话一致。
 > **API 部署前置校验(强制)**: 调用 CreateInferService 创建服务前,必须逐项核对以下规则,违反=请求必然失败:
-> 0. **必须经 `create_infer_service.py` 提交(强制)**: 创建请求必须用 `scripts/create_infer_service.py create`(骨架或 `--raw-json`)提交——该脚本的 `validate_request_body()` 在本地拦截必填字段缺失(含 `flavor`/`cmd`/`image.swr_path`/探针/`service_invoke` 三项/`deploy_timeout_minutes=300` 等)。**禁止手写临时脚本绕开脚本直接 POST `/v2/{project_id}/services`**(会跳过 `validate_request_body()`,必填字段缺失只能靠平台 400 报错回填,如 `8003 Cannot find a specific flavor`)。确需自定义请求体时,用 `--raw-json` 传入仍走校验;`--raw-json` 缺失必填字段同样被 `validate_request_body()` 拦截。
+> 0. **必须构建符合以下规则的请求体 JSON,经 `huawei-cloud-modelarts-infer2-management` skill 的 `create_infer_service` 操作提交(强制)**: 本 skill 负责构建请求体(含 `flavor`/`cmd`/`image.swr_path`/探针/`service_invoke` 三项/`deploy_timeout_minutes=300` 等),实际 API 调用委托给 infer2-management skill。**禁止手写临时脚本直接 POST `/v2/{project_id}/services`**(必填字段缺失只能靠平台 400 报错回填,如 `8003 Cannot find a specific flavor`)。
 > 1. **请求体是顶层平铺结构**(`name`/`type`/`group_configs[]`/`runtime_config` 直接放顶层)——**禁止用 `service.deployment.roles[]` 包裹**(旧骨架报 400 `name/type/group_configs/runtime_config` 缺失)
 > 1.5. **`unit_configs[].flavor` 必填(强制)**: 每个推理单元必须显式携带 `flavor`——**专属池**从 ShowInferServiceCluster `flavors[]` 按 `ascend.npu` 取 id(见步骤 0 第 ⑦ 条),**公共池**从公共池规格列表 `GET /v2/{project_id}/services/flavors?type=MANAGED` 的 `data[]` 中 category=ASCEND 按 `ascend.npu` 取 id(见 4.3);字段缺失或值为空报 `400 ModelArts.8003 Cannot find a specific flavor`(非格式错误);误填不存在的 id 报 `6404 Flavor not found`。**PD 分离 routeserver 单元例外**: routeserver 不消耗 NPU 卡——**专属池**无 0 卡预置 flavor,必须用 `custom_spec`(JSON,统一 0卡 8u32g: `card=0.0`+`cpu=8`+`memory=32768`)替代 `flavor`(`recovery=Instance` + `termination_grace=1s` 与其他单元一致,骨架统一注入;方式 A 用 `--routeserver-custom-spec '<JSON>'` 自动注入,方式 B 控制台在 routeserver 单元"规格"处选"自定义规格"填 card=0);**公共池**不支持自定义规格,routeserver 改用预置 CPU 规格 flavor(vcpus≥4/内存≥16GB,见 4.3)
 > 2. **`group_configs[].secret_type: "agency"`**(OBS 挂载委托认证)——`dew`/`obspool`/`obs` 报 `ModelArts.8162/8163`;此字段易在修改请求体时被覆盖丢失(修正端口/其他字段后必须复查)
 > 3. **`runtime_config.service_invoke.port` 必须与启动脚本 `PORT` 一致(8080)**——否则探针探测端口错位
 > 4. **PD 三单元无需注入任何 envs**(角色由 cmd 指向的脚本文件名区分: routeserver→`start_vllm_routeserver.sh`/prefill→`start_vllm_prefill.sh`/decode→`start_vllm_decode.sh`;`PORT` 已在脚本内按角色内置默认值 routeserver=8080/prefill=8080/decode=7100)
-> 5. **健康检查参数**: `failure_threshold=300`/`initial_delay_seconds=300`/`period_seconds=60`(`failure_threshold=30` 窗口不足,vLLM V1 首启 10~20 分钟触发 Unhealthy)
+> 5. **健康检查参数**: `failure_threshold=300`/`initial_delay_seconds=60`/`period_seconds=60`(`failure_threshold=30` 窗口不足,vLLM V1 首启 10~20 分钟触发 Unhealthy)
 > 6. **`runtime_config.service_limit` 必填三项**: `request_timeout=300`(秒,平台默认 30s 会掐断慢速推理请求,报 `ModelArts.8909 request timeout: 30s`——PD 分离首请求需 prefill+decode 协作、大模型首请求含权重加载/CUDAGraph 编译,>30s 必触发)、`request_size_limit=20`、`rate_limit`(如 `{"num": 200, "unit": "SECONDS"}`);**`group_configs[].weight`(100)必填**
-> 7. **token 获取**: 用户提供的 token 可能复制截断(含 `-`/不以 `==` 结尾 → `401 decrypt token fail`);推荐 IAM API 获取 + **Python 正则完整提取**(`re.search(r'(?i)^X-Subject-Token:\s*(\S+)', content, re.M)`,禁 shell 管道 `grep|sed|tr`,长 token 会丢字符)
-> 8. **workspace 传参方式按请求类型区分(强制,POST 与 GET 不同,违反=创建报 8179)**: **GET 查询接口**(list/show/资源池/节点等)必须带 `X-Workspace-Id` 头(不带则查不到对应工作空间的服务(list 返回其他工作空间或空),导致误判"无同名服务"而创建失败(8006/8118))+ URL 双查询参数。**⚠️ ModelArts 各 GET 接口的 `X-Workspace-Id` 头不起过滤作用**,且各微服务对 workspace 参数命名未统一(驼峰 `workspaceId` / 下划线 `workspace_id`)——**除工作空间列表接口 `GET /v1/{project_id}/workspaces`(全局查询,用于获取 WORKSPACE_ID 本身,不携带 workspace 查询参数、不带 `X-Workspace-Id` 头,仅带 `Authorization: Bearer <token>`)外,所有 GET 接口(list/show/资源池等)统一在 URL 上携带 `?workspaceId={WORKSPACE_ID}&workspace_id={WORKSPACE_ID}` 双查询参数**,同时保留 `X-Workspace-Id` 头;`create_infer_service.py` 的 `cmd_list`/`cmd_show` 已用 `append_workspace_query()` 函数拼接双查询参数,其他脚本/手动调用 GET 接口时须加 `?workspaceId={}&workspace_id={}` 双查询参数。**POST 创建请求(CreateInferService)的 `workspace_id` 放在请求 body 顶层字段**(与 `name`/`type` 同级)——**不是请求头、也不是 URL 查询参数**: 实测仅带 `X-Workspace-Id` 头而不在 body 放 `workspace_id`,报 `400 ModelArts.8179 Resource pool does not exist or the x-infer service is disabled`(资源池实际存在且 X-Infer 已启用);body 顶层补 `workspace_id` 后创建成功。`create_infer_service.py create` 已自动注入该字段(骨架与 `--raw-json` 路径均补齐,`validate_request_body()` 校验缺失)
-> 9. **不确定请求体结构时**: 查询已部署成功的现有服务(`show` 返回 `version.instance_groups[].unit_configs[]` 即完整参考),对照构造,不凭空猜
-> 10. **部署超时时间统一 300 分钟(强制)**: CreateInferService 请求体顶层必须显式设置 **`deploy_timeout_minutes: 300`**(单位分钟),控制台部署时"部署超时时间"填 **300 分钟**。**禁止使用平台默认(20~60 分钟)**——多节点/大模型(如 GLM-5.2 MoE)首次启动含模型加载 + CUDAGraph 编译,60 分钟仍不足以 RUNNING,会触发部署超时失败(`status: FAILED`,详情 `deploy_timeout_minutes: 60`)。字段在请求体顶层(与 `name`/`type` 同级);构造请求体后复查该字段未被覆盖丢失。
+> 7. **不确定请求体结构时**: 查询已部署成功的现有服务(`show` 返回 `version.instance_groups[].unit_configs[]` 即完整参考),对照构造,不凭空猜
+> 8. **部署超时时间统一 300 分钟(强制)**: CreateInferService 请求体顶层必须显式设置 **`deploy_timeout_minutes: 300`**(单位分钟),控制台部署时"部署超时时间"填 **300 分钟**。**禁止使用平台默认(20~60 分钟)**——多节点/大模型(如 GLM-5.2 MoE)首次启动含模型加载 + CUDAGraph 编译,60 分钟仍不足以 RUNNING,会触发部署超时失败(`status: FAILED`,详情 `deploy_timeout_minutes: 60`)。字段在请求体顶层(与 `name`/`type` 同级);构造请求体后复查该字段未被覆盖丢失。
 > **部署形式须与用户确认(本技能新增决策点)**: 确认模型后,必须先从模型文档/社区明确该模型采用**单节点部署、多节点部署还是 PD 分离部署**(步骤 1.2),**整理推荐形式与依据,与用户确认后再进入**镜像与脚本准备。不同部署形式下,启动脚本结构(单机 TP / 多机 Ray 分布式 / PD 分离双角色)、健康检查策略(PD 区分 prefill/decode)、ModelArts 部署配置(节点数/实例数/网络)差异显著,先定形式才能针对性适配。
 > **部署形式是计划期决策,不是运行时决策(强制)**: 部署形式经用户确认后即**固定为方案输入**,生成的启动/健康检查脚本是**该形式的专用产物**——脚本内**不再通过 `DEPLOY_FORM` 环境变量做运行时分支**。步骤 3 按确认的形式直接从 `templates/` 选用对应模板(单节点/多节点/PD/PD+多节点四套),填充模型文档参数后在本地产物目录保存为 `start_vllm.sh`/`health_check.sh` 上传。ModelArts 部署时**无需也不应**再传 `DEPLOY_FORM` 环境变量;多节点的 `NODE_RANK`/`MASTER_ADDR` 等是**形式内部的实例属性**,由部署单元注入,不受此限制——脚本内参数(含 `PORT`/`TP_SIZE`/`DATA_PARALLEL_SIZE`/`PREFILL_DP_SIZE`/`DECODE_DP_SIZE` 等)均已在脚本中按方案固定填入默认值,无需 envs 注入(PD 角色由 cmd 指向的专用脚本文件名区分)。
 > **⚠️ 官方文档不可达时的强制降级与纠错机制**: 若 `docs.vllm.ai` 网络不可达,严禁改用论坛帖/博客/搜索摘要作为 tag 依据(这些是二手信息,版本常与模型文档不一致)。**先排查是否为 TLS 证书问题,再走降级**。正确做法按优先级:
@@ -59,7 +57,7 @@ version: 1.1.1
 
 ## KooCLI 命令格式标准
 
-本 skill 的核心部署操作(镜像推送、OBS 上传、调用 CreateInferService)统一使用 Python 脚本(`scripts/`)与 curl,以支持完整 JSON 请求体与安全 token 传递。hcloud 当前不支持 ModelArts 推理服务(InferService)相关操作,不提供 CLI 替代方式;`--cli-region` 仅用于本 skill 调用其他支持的华为云 CLI 命令时参考(安装见 `references/cli-installation-guide.md`)。
+本 skill 的核心部署操作(镜像推送、OBS 上传)统一使用 Python 脚本(`scripts/`)与 curl;调用推理 2.0 API(含 CreateInferService)委托 `huawei-cloud-modelarts-infer2-management` skill,以支持完整 JSON 请求体与安全 token 传递。hcloud 当前不支持 ModelArts 推理服务(InferService)相关操作,不提供 CLI 替代方式;`--cli-region` 仅用于本 skill 调用其他支持的华为云 CLI 命令时参考(安装见 `references/cli-installation-guide.md`)。
 
 ## 约束限制(先向用户确认)
 1. **模型支持列表**: 目标模型必须在 vllm-ascend 官方支持列表(模型列表)中,否则需要用户自行验证适配。不要承诺未验证模型一定能跑通。
@@ -81,11 +79,12 @@ version: 1.1.1
 | SWR 镜像仓库 | 存放 vllm-ascend 推理镜像 | 用户提供组织名 |
 | 昇腾 NPU 资源池 | ModelArts 资源池,**二选一**: **专属资源池**(需资源池 ID,支持自定义规格)/ **公共资源池**(免资源池 ID,仅预置规格;池类型在步骤 4.1 与部署方式同批确认)。均需确认**芯片型号**(910B 系列/910C(A3)/310P/**950 系列需细分 950DT/950PR**)、**节点卡数**与**推理实例卡数**(flavor 字段,见步骤 0 第 ④ 条);专属池另需确认是否支持**多节点(多机)规格**(决定部署形式上限) | 用户提供池类型/资源池 ID(仅专属池,UUID 格式)/芯片型号(**950 系列须细分 950DT 或 950PR**)/卡数/多机能力 |
 | **ModelArts 域名/环境** | **调用 ModelArts API 前必须确认环境域名**: 统一为 `modelarts.<region>.myhuaweicloud.com`(不存在 dev 域名,支持用户自行输入其他生产域名,域名须与资源池同区域);后续步骤 4 所有 API 调用(查工作空间/查资源池/创建服务)必须用确认后的域名 | 用户确认(区域与资源池一致) |
-| **工作空间名** | 资源池/服务所属的 ModelArts 工作空间(如 `default` / `test`);**必须先确认工作空间名,再通过 API 查其 workspace-id**(`GET /v1/{project_id}/workspaces`,路径 `{project_id}` 必须用 UUID Project ID),后续 API 调用带 `X-Workspace-Id` 头;**workspace-id 不假设 UUID 格式**——多数工作空间 `id` 是 UUID,但 `default` 工作空间 `id` 实测为简写 `"0"`,以 API 返回值为准 | 用户确认工作空间名 + API 查询 workspace-id |
+| **工作空间名** | 资源池/服务所属的 ModelArts 工作空间(如 `default` / `test`);方式 A 的 workspace-id 查询与 `X-Workspace-Id` 传参由 `huawei-cloud-modelarts-infer2-management` skill 处理;方式 B 在控制台选择工作空间 | 用户确认工作空间名 |
 | 部署形式 + 节点数 | 3 种部署形式(single 单机部署 / multi_node 多机部署 / pd PD 分离部署)+ 用户可用节点数 ≥ 最小节点数(见步骤 1.2e;节点数按总卡数需求 = 部署单元(默认1)× 推理单元 × TP × 实例数 动态推导,超过单节点卡数则节点数>1,否则 1 节点即可;PD 分离三角色 routeserver/prefill/decode 各自独立),确认后固定为方案输入,脚本按形式专用生成,不做运行时分支 | 模型文档核对 + 用户确认 |
 | 模型权重来源 | HuggingFace 或 ModelScope 上的模型 ID;需结合 vllm-ascend 适配文档确认**权重格式**(如 BF16/W8A8)与下载来源 | 用户提供模型名 + 适配文档核对 |
 | 网络 | 本地可访问 Quay.io / HuggingFace / ModelScope(必要时配代理或镜像站);**curl 访问第三方服务前先按"安全编码规范"校验目标 URL 主机在白名单内,再加 `-k` 跳过证书校验**(企业代理 MITM 常见,见"关键原则") | 实际执行验证 |
 | 工具 | **OBS Python SDK(`esdk-obs-python`,上传部署产物必需)**、obsutil(可选,上传权重)、SWR 登录凭据、docker | 本机环境 |
+| **Skill 依赖** | 步骤 4 方式 A(API 自动部署)依赖 `huawei-cloud-modelarts-infer2-management` skill 提供推理 2.0 平台 API 调用能力(create/list/show/scale/events/logs)。用户选择方式 A 时自动检查并加载该 skill;选择方式 B(控制台手动)时不需要 | `load_skill` 检查(缺失时按 4.1 经华为云 skill 市场官网安装) |
 
 ## 交互式确认规范(强制,所有用户确认点必须遵守)
 
@@ -94,8 +93,8 @@ version: 1.1.1
 > 1. **枚举/选择类**: 候选直接作为 `options` 展示(如模型候选清单逐条列为 option),每个 option 带简短 description。
 > 2. **文本输入类**: 每个 question 至少 2 个 options——提供常见默认值/推荐值作为 option,或在 **question 文本中写明所需信息格式**(如"OBS 权重路径,格式 obs://bucket/prefix/model/<模型名>"),用户通过 Other/notes 补充。文本类信息一次最多 4 个 question(工具上限),超过则分批。
 > 3. **合并提问**: 相互独立的确认项合并到同一次 AskUserQuestion(最多 4 个 question);前一步输出(如候选清单表格)后必须紧跟一次交互式询问,不得"输出清单后静默等待"。
-> 4. **敏感凭据禁止明文进 notes(强制)**: 涉及 OBS AK/SK、IAM 用户名/密码、token 等敏感凭据的 question,**问题文本必须写明**:"⚠️ 凭据敏感,请通过环境变量/本地文件方式提供,或选 Other 后告知已设置,不要直接粘贴明文到 notes";若用户仍粘贴明文,提示"已检测到明文凭据,建议本次操作完成后在控制台轮换"。**定时轮询/后台任务的 prompt 字段禁止包含凭据明文**(凭据从环境变量或 600 权限文件读取,每次执行现取)。
-> **各步骤交互式确认点速查**(均须用 AskUserQuestion): 1.0 模型确认(**硬性 gate,无论精确 ID 还是系列名都必须 AskUserQuestion 确认;模糊名列全候选;实验性模型二次确认**)/ 1.1 资源规格确认(**芯片型号 + TP 大小**,950 系列须细分 950DT/950PR,TP 候选只列合法值)/ 1.2a 部署形式(3 选 1: single/multi_node/pd)/ 1.2c 副本数 R 与实例数 N(两维独立,默认单副本单实例;实例数 N 按部署形态自适应)/ 1.2e **节点汇总确认**(按部署形态推导所需节点数,告知用户确认)/ 1.3 权重是否已下载 + OBS 权重路径 / 2.1 SWR 镜像就绪状态 + 地址 / 2.3 SWR 组织名 + docker login 命令 / 3.4 OBS AK/SK/Endpoint + **code 目录(默认路径展示 + 自定义路径,强制确认后才可上传)** / 4.1 部署方式 A/B + **资源池类型(专属/公共,同批确认,方式 A/B 共用)**(**方式选择先于 API 信息收集**:选 A 后才进入 4.0 ModelArts 域名·工作空间·区域 + 4.3 IAM 凭据;选 B 跳过 4.0/4.3)/ 4.2 末 是否 API 代为部署 / 6 调用 URL·token。
+> 4. **敏感凭据禁止明文进 notes(强制)**: 涉及 OBS AK/SK、SWR 登录密钥等敏感凭据的 question,**问题文本必须写明**:"⚠️ 凭据敏感,请通过环境变量/本地文件方式提供,或选 Other 后告知已设置,不要直接粘贴明文到 notes";若用户仍粘贴明文,提示"已检测到明文凭据,建议本次操作完成后在控制台轮换"。**定时轮询/后台任务的 prompt 字段禁止包含凭据明文**(凭据从环境变量或 600 权限文件读取,每次执行现取)。
+> **各步骤交互式确认点速查**(均须用 AskUserQuestion): 1.0 模型确认(**硬性 gate,无论精确 ID 还是系列名都必须 AskUserQuestion 确认;模糊名列全候选;实验性模型二次确认**)/ 1.1 资源规格确认(**芯片型号 + TP 大小**,950 系列须细分 950DT/950PR,TP 候选只列合法值)/ 1.2a 部署形式(3 选 1: single/multi_node/pd)/ 1.2c 副本数 R 与实例数 N(两维独立,默认单副本单实例;实例数 N 按部署形态自适应)/ 1.2e **节点汇总确认**(按部署形态推导所需节点数,告知用户确认)/ 1.3 权重是否已下载 + OBS 权重路径 / 2.1 SWR 镜像就绪状态 + 地址 / 2.3 SWR 组织名 + docker login 命令 / 3.4 OBS AK/SK/Endpoint + **code 目录(默认路径展示 + 自定义路径,强制确认后才可上传)** / 4.1 部署方式 A/B + **资源池类型(专属/公共,同批确认,方式 A/B 共用)**(**方式选择先于 API 信息收集**:选 A 后才进入 4.0 确认环境 + 4.3 委托 infer2-management 部署;选 B 跳过 4.0/4.3)/ 4.2 末 是否 API 代为部署 / 6 调用 URL·token。
 
 ## 步骤 1: 模型权重准备
 
@@ -160,7 +159,7 @@ version: 1.1.1
 
 1. **用 AskUserQuestion 询问是否已下载**(options: 已下载 / 未下载): 已下载 → 进入第 2 步收集 OBS 路径;未下载 → 结合 1.0 适配文档向用户提供该模型的下载地址(HF/ModelScope repo ID 链接)+ 说明权重格式要求(如 BF16 原生/W8A8 量化),**下载动作由用户执行**(可参考 `scripts/download_model.py` 命令示例),再次 AskUserQuestion 确认下载进度/路径。
 2. **用 AskUserQuestion 收集 OBS 权重路径(文本输入)**: question 文本写明格式要求(`obs://bucket/prefix/model/<模型名>`,权重文件直接位于该目录或子目录下,目录结构即模型目录结构含 config.json 等),提供引导 option,用户经 Other/notes 输入实际 OBS 路径,**确认路径存在后再继续**;**禁止**纯文本"请提供 OBS 路径"等待。
-4. **记录权重路径到方案**: 后续步骤 4 调用新版推理 API 部署时,模型来源填该 OBS 路径(只读挂载到 `/home/ma-user/model`)。code 目录(部署产物上传目标)在步骤 3.4 上传前与用户确认,本步骤不预先确定。
+3. **记录权重路径到方案**: 后续步骤 4 调用新版推理 API 部署时,模型来源填该 OBS 路径(只读挂载到 `/home/ma-user/model`)。code 目录(部署产物上传目标)在步骤 3.4 上传前与用户确认,本步骤不预先确定。
 
 > **为什么权重必须放 OBS 而不是本地/镜像?** ModelArts 在线服务部署时从 OBS 只读挂载权重,服务实例销毁重建后权重仍在,且支持多实例共享;镜像只含推理框架,权重与镜像分离是标准做法。
 
@@ -199,7 +198,7 @@ version: 1.1.1
 
 > 本节省命令供分支 B-1(用户自行下载上传)参考;分支 B-2(由 skill 代下载上传)的自动化执行见 2.3。**tag 一律以步骤 2.0 从模型文档确认的版本为准**(可能是 `v0.23.0`、`v0.18.0rc1-a3-openeuler`、`DeepSeekV4-flash-0731` 等),不要默认用 `latest`。**镜像目标部署架构为 ARM64(昇腾 NPU 服务器)**,拉取必须带 `--platform linux/arm64`,拉取完成后必须用 `docker inspect` 校验镜像架构满足要求,避免拉到 x86 镜像导致部署时 `exec format error`。
 
-**完整拉取/校验/登录/打 tag/推送命令示例与 `--platform` 报错处理(Docker 实验特性开启步骤)见 `references/api-deployment-guide.md` 第 15 节**(运行时按需加载)。关键要点速览:
+**完整拉取/校验/登录/打 tag/推送命令示例与 `--platform` 报错处理(Docker 实验特性开启步骤)见 `references/image-push-guide.md`**(运行时按需加载)。关键要点速览:
 1. `docker pull --platform linux/arm64 quay.io/ascend/vllm-ascend:<tag>`(必带 `--platform`,昇腾 NPU 节点 ARM64);
 2. `docker inspect <image> | grep -i architecture` 校验为 `arm64`(非 arm64 删镜像重拉);
 3. SWR 登录密码经 stdin 注入(`echo "$SWR_PASSWORD" | docker login -u <region>@<AK> --password-stdin swr.<region>.myhuaweicloud.com`),禁 `-p <密码>` 明文传 argv;
@@ -219,7 +218,7 @@ version: 1.1.1
 
 ## 步骤 3: 启动脚本与健康检查脚本准备
 
-> **⚠️ 阶段门控(强制,违反=流程顺序错乱)**: 步骤 3 完成前**禁止收集/使用步骤 4 的 API 信息**(ModelArts 域名/工作空间/区域、资源池 ID、IAM 凭据/IAM 域名/project_name、token、服务名、调用认证方式)。步骤 3 的产物生成与自检上传**只需**: 模型(步骤 1)、SWR 镜像(步骤 2)、芯片型号/TP 大小(步骤 1.1 已确认)、模型文档参数(步骤 3.1)、OBS AK/SK/Endpoint(步骤 3.4 上传 OBS 用,**不含 IAM 凭据**)。步骤 4 的 API 信息**仅在步骤 3 全部完成(`check_artifacts.py` 全 PASS + OBS 上传成功 + `CODE_OBS_PATH` 用户确认)后**才允许在步骤 4.0/4.1/4.3 收集。**注意**: `ShowInferServiceCluster` 查询属步骤 4 方式 A(API 自动部署)构造请求体 `flavor` 字段时才需要,步骤 3 全程不需要(步骤 1.1 的 TP 档位按芯片型号直接推导)。
+> **⚠️ 阶段门控(强制,违反=流程顺序错乱)**: 步骤 3 完成前**禁止收集/使用步骤 4 的 API 信息**(ModelArts 域名/工作空间/区域、资源池 ID、服务名、调用认证方式)。步骤 3 的产物生成与自检上传**只需**: 模型(步骤 1)、SWR 镜像(步骤 2)、芯片型号/TP 大小(步骤 1.1 已确认)、模型文档参数(步骤 3.1)、OBS AK/SK/Endpoint(步骤 3.4 上传 OBS 用,**不含 IAM 凭据**)。步骤 4 的 API 信息**仅在步骤 3 全部完成(`check_artifacts.py` 全 PASS + OBS 上传成功 + `CODE_OBS_PATH` 用户确认)后**才允许在步骤 4.0/4.1/4.3 收集。**注意**: `ShowInferServiceCluster` 查询属步骤 4 方式 A(API 自动部署)构造请求体 `flavor` 字段时才需要,步骤 3 全程不需要(步骤 1.1 的 TP 档位按芯片型号直接推导)。
 
 > **为什么脚本必须与模型、部署形式和资源规格对应?** 不同模型(架构、参数量、上下文长度、是否 MoE)的 vllm 启动参数不同;同一模型在不同**部署形式**(单节点 / 多节点 / PD 分离,步骤 1.2 已确定)、不同**芯片型号**(如 910B 与 310P)与不同**卡数**下,启动脚本的结构差异很大(单机 TP 一条命令 / 多机需 Ray 分布式与节点角色 / PD 分离需 Prefill+Decode 双角色实例)。必须查阅该模型在 vllm-ascend 的**模型适配文档**(`https://docs.vllm.ai/projects/ascend/.../tutorials/models/<ModelName>.html`),按"模型 + 部署形式 + 芯片型号 + 卡数 + 权重版本 + **并行拓扑(TP/PCP/PP/DP)**"六维匹配,不能套用通用模板。这是本步骤的核心:先查适配文档,再写脚本。**拓扑绑定(强制,实测复盘)**: 文档各示例(单节点/多节点/PD)的 `--max-model-len`/`--max-num-batched-tokens`/`--max-num-seqs`/并行度是**拓扑绑定值**——PD 参考拓扑(TP1/PCP16/PP2 跨 32 卡)的 135000 依赖 PCP16 把 KV/激活切到 16 rank,移植到 TP16 单节点独立引擎拓扑后 KV 全额驻留单卡直接崩(引擎实测上限 30080 **低于**文档单节点示例值 32768——**同拓扑文档示例值也可能超实测上限,1P1D/2P2D 均复现,已知实测上限时必须截断取 min(文档示例值, 上限−余量)**);提取参数必须记录来源拓扑,自检 `--doc-params` 以下划线元字段 `"_topology": "TP<x>/DP<y>"` 标注(checker 自动比对 `--tp-size`,不一致 WARN 提示跨拓扑移植须重新推导),跨拓扑部署时拓扑绑定参数必须按目标拓扑示例重新推导,禁止跨拓扑照抄;已知实测上限经 `--max-model-len-cap` 传入 check_artifacts.py H35 硬性拦截(引擎报错 `estimated maximum model length is Z` 反推,如 GLM-5.2-w8a8c8 TP16=30080)。
 
@@ -269,7 +268,7 @@ version: 1.1.1
    - 按模型文档设置必要的昇腾环境变量(如 `PYTORCH_NPU_ALLOC_CONF`、`HCCL_BUFFSIZE`、`OMP_PROC_BIND` 等)
    - 模型特有参数(量化、`--enable-expert-parallel`、`--trust-remote-code` 等)通过模板内置的 **`MODEL_ARGS` bash 数组**追加(每项一个元素,JSON 用单引号包裹)——**禁止用字符串变量(如 `EXTRA_ARGS`)存 JSON 参数**: `${EXTRA_ARGS}` 展开时引号丢失,argparse 报 `error: argument --speculative-config: Value '{"method": cannot be converted ...`。EXTRA_ARGS 环境变量仍可用于追加**无 JSON 的普通参数**(模板内自动并入数组)
    - **脚本必须用 `bash` 执行(关键)**: 因脚本使用 bash 数组,ModelArts 启动命令必须用 `bash` 执行——部署时(code 目录已文件存储挂载到 `/home/ma-user/code/`)启动命令为 `bash /home/ma-user/code/start_vllm.sh`(single)/`bash /home/ma-user/code/start_vllm_<role>.sh`(multi_node/pd,按单元指向);**禁止用 `sh` 执行**(`sh`/dash 不识别 `(...)` 数组,报 `Syntax error: "(" unexpected`)
-   - **健康检查失败次数自动设 300(规避重启循环)**: vLLM V1 引擎首次启动需编译 IR + 捕获 CUDAGraph,耗时 5~10 分钟;部署时健康检查**失败次数(failureThreshold)自动设置为 300**(周期 60s ≈ 18000s/300 分钟容忍窗口),配合启动延迟 300s,彻底规避探针误杀导致实例反复重启(见步骤 4.2 第 5 步单元配置与常见问题排查"服务反复重启")
+   - **健康检查失败次数自动设 300(规避重启循环)**: vLLM V1 引擎首次启动需编译 IR + 捕获 CUDAGraph,耗时 5~10 分钟;部署时健康检查**失败次数(failureThreshold)自动设置为 300**(周期 60s ≈ 18000s/300 分钟容忍窗口),配合启动延迟 60s,彻底规避探针误杀导致实例反复重启(见步骤 4.2 第 5 步单元配置与常见问题排查"服务反复重启")
    - **模型权重挂载自检(必做)**: 启动命令执行前必须检查 `${MODEL_PATH}/config.json` 是否存在,缺失时打印挂载目录内容并退出(见下方代码块)。**为什么?** 权重未正确挂载时,vllm/transformers 会把本地路径当作 HuggingFace repo id 处理,报晦涩错误 `OSError: Repo id must be in the form 'repo_name' or 'namespace/repo_name': '<MODEL_PATH>'`,极难定位;提前检查可将根因(OBS 存储地址填错层级、挂载路径与 MODEL_PATH 不一致、OBS 认证凭据缺失导致挂载为空)直接打印出来
    - **脚本内文件引用必须相对定位**: 脚本引用同目录文件(如多节点场景调用 `get_master_ip.py`)时,一律用 `SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)` 定位,**禁止硬编码 `/code/` 等绝对路径**。**为什么?** 用户挂载脚本的路径可能不是 `/code/`(取决于其 OBS 文件存储挂载配置),硬编码会导致探针报 `can't open file '/code/xxx.py': No such file or directory`
    - 监听 8080 端口(或与后续健康检查一致),提供 OpenAI 兼容接口
@@ -280,7 +279,7 @@ version: 1.1.1
 ### 3.2.5 ModelArts 平台适配(从 vllm-ascend 官方脚本到 ModelArts 适配)
 
 > **为什么需要平台适配?** vllm-ascend 官方模型适配文档给出的启动命令是为裸机/容器直跑设计的(本地路径、8000 端口、直接 CLI 参数),不能直接用于 ModelArts 在线服务部署。
-> **适配检查清单(模板填充完成后逐项核对,详见 `references/modelarts-console-guide.md` 第十节)**: 启动命令包成 bash 脚本(`exec python -m vllm.entrypoints.openai.api_server`);监听端口 **8080**(与探针一致);模型路径 `${MODEL_PATH:-/home/ma-user/model}`(OBS 只读挂载);参数用 bash 数组 `MODEL_ARGS`(JSON 单引号);**multi_node 形态 `DATA_PARALLEL_SIZE`/`DP_START_RANK` 从 rank table 动态推导(`get_master_ip.py --dp-size`/`--dp-rank`,ModelArts 不注入 envs),master(API 节点 rank 0)省略 `--data-parallel-start-rank` 仅在 rank>0 时经 `DP_ARGS+=` 传入(显式传 0 触发 external/hybrid LB,远端 `--headless` 引擎被拒;PD prefill/decode 组内头实例同规则)与 PD 分离 `PREFILL_DP_SIZE`/`DECODE_DP_SIZE` 由模板按 1.2 确认值固定填入 + `DP_START_RANK` 由 envs 注入(两种形态 envs 注入策略不同,PD 经 envs、multi_node 经 rank table)**;健康检查所有节点探 master /health(单引擎形态三层探针);探针配置 启动延迟 300s/超时 60s/周期 60s/失败次数 300;启动命令 **`bash /home/ma-user/code/start_vllm.sh`**(禁 sh);脚本内文件引用 `$(dirname "$0")` 相对定位(禁硬编码 `/code/`);权重自检 config.json;多副本由部署副本数承载;超节点亲和组=N;**PD 分离 3 个推理单元 cmd 各自指向 `start_vllm_routeserver.sh`/`start_vllm_prefill.sh`/`start_vllm_decode.sh`(无需注入任何 envs)**;多节点/PD 分离的节点主从角色经 `get_master_ip.py` 读取 rank table 自动判定(无需外部协调组件)。
+> **适配检查清单(模板填充完成后逐项核对,详见 `references/modelarts-console-guide.md` 第十节)**: 启动命令包成 bash 脚本(`exec python -m vllm.entrypoints.openai.api_server`);监听端口 **8080**(与探针一致);模型路径 `${MODEL_PATH:-/home/ma-user/model}`(OBS 只读挂载);参数用 bash 数组 `MODEL_ARGS`(JSON 单引号);**multi_node 形态 `DATA_PARALLEL_SIZE`/`DP_START_RANK` 从 rank table 动态推导(`get_master_ip.py --dp-size`/`--dp-rank`,ModelArts 不注入 envs),master(API 节点 rank 0)省略 `--data-parallel-start-rank` 仅在 rank>0 时经 `DP_ARGS+=` 传入(显式传 0 触发 external/hybrid LB,远端 `--headless` 引擎被拒;PD prefill/decode 组内头实例同规则)与 PD 分离 `PREFILL_DP_SIZE`/`DECODE_DP_SIZE` 由模板按 1.2 确认值固定填入 + `DP_START_RANK` 由 envs 注入(两种形态 envs 注入策略不同,PD 经 envs、multi_node 经 rank table)**;健康检查所有节点探 master /health(单引擎形态三层探针);探针配置 启动延迟 60s/超时 60s/周期 60s/失败次数 300;启动命令 **`bash /home/ma-user/code/start_vllm.sh`**(禁 sh);脚本内文件引用 `$(dirname "$0")` 相对定位(禁硬编码 `/code/`);权重自检 config.json;多副本由部署副本数承载;超节点亲和组=N;**PD 分离 3 个推理单元 cmd 各自指向 `start_vllm_routeserver.sh`/`start_vllm_prefill.sh`/`start_vllm_decode.sh`(无需注入任何 envs)**;多节点/PD 分离的节点主从角色经 `get_master_ip.py` 读取 rank table 自动判定(无需外部协调组件)。
 
 ### 3.3 编写探针脚本(命令检查方式,新版在线服务推荐)
 
@@ -327,13 +326,13 @@ version: 1.1.1
 
 ### 4.0 前置: 确认方案输入
 
-> **⚠️ 方式选择先于 API 信息收集(强制,违反=收集用户不需要的信息)**: 本节(4.0)的 ModelArts 域名/工作空间/区域确认与 4.3 的 IAM 凭据/服务名/认证方式收集,**仅在用户经 4.1 选定方式 A(API 自动)后才执行**;用户选方式 B(控制台手动)时,4.0 API 环境信息与 4.3 凭据**全部跳过**(4.2 明确"方式 B 不索要 API 环境信息")。**执行顺序**: 先 4.1 AskUserQuestion 选方式 A/B → 选 A 才进入 4.0 确认环境 + 4.3 收集凭据 → 选 B 直接打印 4.2 控制台指导。**禁止**在 4.1 方式选择前索要 IAM 密码、确认 IAM 域名/project_name、确认服务名/认证方式等步骤 4 专属信息。
+> **⚠️ 方式选择先于 API 信息收集(强制,违反=收集用户不需要的信息)**: 本节(4.0)的 ModelArts 域名/工作空间/区域确认与 4.3 的服务名/认证方式收集,**仅在用户经 4.1 选定方式 A(API 自动)后才执行**;用户选方式 B(控制台手动)时,4.0 API 环境信息与 4.3 凭据**全部跳过**(4.2 明确"方式 B 不索要 API 环境信息")。**执行顺序**: 先 4.1 AskUserQuestion 选方式 A/B → 选 A 才进入 4.0 确认环境 + 4.3 委托 infer2-management 部署 → 选 B 直接打印 4.2 控制台指导。**禁止**在 4.1 方式选择前索要 API 环境信息、确认服务名等步骤 4 专属信息。
 
-进入部署前,确认以下方案输入已齐备(均由前序步骤产出): **`SWR_IMAGE_ADDRESS`**(推理地址,步骤 2)/ **`ROUTESERVER_SWR_IMAGE_ADDRESS`**(PD routeserver 单元镜像,步骤 2.1,仅 pd)/ **`CODE_OBS_PATH`**(code 目录,含该形态全部启动/探针/角色识别脚本;pd 的 RouteServer 由镜像提供、code 目录不含二进制,步骤 3.4)/ **`MODEL_PATH`**(权重 OBS 目录,只读挂载到容器 `/home/ma-user/model`,步骤 1.3)/ **`DEPLOY_FORM` + `NNODES` + `REPLICAS` + `INSTANCE_COUNT`**(single/multi_node/pd + 单副本内节点数 + 副本数 R + 实例数 N,步骤 1.2)/ **资源池信息**(芯片型号、TP 大小,步骤 1.1;专属池另含资源池名称/ID)/ **`POOL_TYPE`**(专属资源池/公共资源池,步骤 4.1 与部署方式同批确认)/ **`MA_ENDPOINT`**(ModelArts 域名,统一 `modelarts.<region>.myhuaweicloud.com`,不存在 dev 域名,支持用户自行输入其他生产域名,须与资源池同区域)/ **`WORKSPACE_NAME` + `WORKSPACE_ID`**(API 调用带 `X-Workspace-Id` 头,4.3 步骤 0 查 ID)。
+进入部署前,确认以下方案输入已齐备(均由前序步骤产出): **`SWR_IMAGE_ADDRESS`**(推理地址,步骤 2)/ **`ROUTESERVER_SWR_IMAGE_ADDRESS`**(PD routeserver 单元镜像,步骤 2.1,仅 pd)/ **`CODE_OBS_PATH`**(code 目录,含该形态全部启动/探针/角色识别脚本;pd 的 RouteServer 由镜像提供、code 目录不含二进制,步骤 3.4)/ **`MODEL_PATH`**(权重 OBS 目录,只读挂载到容器 `/home/ma-user/model`,步骤 1.3)/ **`DEPLOY_FORM` + `NNODES` + `REPLICAS` + `INSTANCE_COUNT`**(single/multi_node/pd + 单副本内节点数 + 副本数 R + 实例数 N,步骤 1.2)/ **资源池信息**(芯片型号、TP 大小,步骤 1.1;专属池另含资源池名称/ID)/ **`POOL_TYPE`**(专属资源池/公共资源池,步骤 4.1 与部署方式同批确认)/ **方式 A 另需推理平台环境信息(endpoint/workspace/project-id),由 `huawei-cloud-modelarts-infer2-management` skill 在调用时确认**。
 
 > **资源池类型(POOL_TYPE,强制)**: **专属池**=传 `--pool-id`、flavor 从 ShowInferServiceCluster 按池查询、PD routeserver 用 custom_spec card=0、部署前必查池可用卡数。**公共池**=不传 `--pool-id`(请求体无 pool_id)、flavor 从公共池规格列表查询接口获取(见 4.3)、**不支持自定义规格**(PD routeserver 改选公共池 CPU 预置规格 vcpus≥4/内存≥16GB)、无池节点查询(资源不足由平台排队,`async_scheduling=true` 已默认注入)。
 
-> **⚠️ 调用 ModelArts API 前必须先确认环境信息(强制)**: **必须先通过 AskUserQuestion 交互式确认 ModelArts 域名、工作空间名与区域(3 项合并为同一次 AskUserQuestion),再调用任何 ModelArts API**。域名须与资源池同区域(统一 `modelarts.<region>.myhuaweicloud.com`,不存在 dev 域名)→ 必须用正确域名 + 正确 `X-Workspace-Id`。**禁止**不确认环境就凭默认域名直接调 API,**也禁止**纯文本"请确认环境"等待。
+> **⚠️ 调用推理 2.0 API 前必须先确认环境信息(强制)**: **方式 A 委托 `huawei-cloud-modelarts-infer2-management` skill 调用 API,环境信息(endpoint/workspace/project-id/鉴权)由该 skill 在调用时确认**。域名须与资源池同区域(统一 `modelarts.<region>.myhuaweicloud.com`,不存在 dev 域名)。**禁止**不确认环境就凭默认域名直接调 API。
 
 ### 4.1 选择部署方式(API 自动 / 控制台手动)
 
@@ -341,20 +340,22 @@ version: 1.1.1
 
 > **资源池类型同批确认(强制)**: 4.1 方式选择的 AskUserQuestion 须同时含资源池类型 question(**专属资源池** / **公共资源池**),记录为 `POOL_TYPE` 进入 4.0 方案输入;公共池 option 须披露: 共享资源可能排队、不支持自定义规格、多机/PD 的跨节点网络与超节点亲和不保证(约束限制第 4 条)。
 
+> **方式 A 依赖检查(强制)**: 用户选方式 A 后,检查 `huawei-cloud-modelarts-infer2-management` skill 是否可用(`load_skill` 尝试加载);不可用时经华为云 skill 市场官网获取对应安装命令安装: `https://skills.developer.huaweicloud.com/detail/huawei-cloud-modelarts-infer2-management`(本 skill 内置安装来源,URL 白名单校验时视同已确认目标);网络不可达时将该地址提供给用户,由用户自行安装,安装后继续。选方式 B 时不检查、不提示。
+
 | 方式 | 适用场景 | 特点 |
 |------|---------|------|
-| **方式 A — API 自动部署** | 用户愿意提供 IAM Token,希望 skill 代调 API 完成部署 | 一条命令完成,需 `--endpoint`/`--project-id`/token(环境变量 `IAM_TOKEN` 或 `--token-file`) |
-| **方式 B — 控制台手动部署** | 用户不便提供 Token,或希望保留人工确认每个配置项 | **skill 将完整操作步骤直接打印在对话中**(含该模型的具体取值),用户照此在控制台点击操作 |
+| **方式 A — API 自动部署** | 通过 `huawei-cloud-modelarts-infer2-management` skill 嵌套调用推理 2.0 API 完成部署 | 本 skill 构建请求体,委托 infer2-management skill 发出 API 调用(鉴权/endpoint/workspace 由该 skill 处理) |
+| **方式 B — 控制台手动部署** | 用户希望在控制台保留人工确认每个配置项 | **skill 将完整操作步骤直接打印在对话中**(含该模型的具体取值),用户照此在控制台点击操作 |
 
 > **方式 B 输出要求(强制)**: 用户选择方式 B 后,skill **必须将 4.2 的完整操作步骤逐条打印输出到对话中**,并用 4.0 的方案输入替换所有占位符,生成**自包含、可直接照做**的分步指导。**禁止**只给文件路径或"详见 references/xxx"让用户自行查阅。部署完成后回到步骤 5 验证服务就绪与步骤 6 调用验证。
 
 ### 4.2 方式 B: 控制台手动部署(一步步点击指导)
 
-> **方式 B 不索要 API 环境信息(强制)**: 用户选择方式 B 后,**不得向用户索要 ModelArts 域名、工作空间名、资源池名称、project-id、IAM Token 等 API 部署(方式 A)才需要的参数**——控制台部署时这些都在控制台页面上由用户直接选择。打印指导前只需确认**方式 B 自身需要的输入**: 服务名(可自动生成或让用户填)、部署形式/资源规格(步骤 1.1/1.2 已确认)。**唯一例外**: 打印完整指导后,按本小节末尾的强制要求主动询问一次"是否需要 API 代为部署(方式 A)"——那是给出选项,不是索要参数。
+> **方式 B 不索要 API 环境信息(强制)**: 用户选择方式 B 后,**不得向用户索要 ModelArts 域名、工作空间名、资源池名称、project-id 等 API 部署(方式 A)才需要的参数**——控制台部署时这些都在控制台页面上由用户直接选择。打印指导前只需确认**方式 B 自身需要的输入**: 服务名(可自动生成或让用户填)、部署形式/资源规格(步骤 1.1/1.2 已确认)。**唯一例外**: 打印完整指导后,按本小节末尾的强制要求主动询问一次"是否需要 API 代为部署(方式 A)"——那是给出选项,不是索要参数。
 > **公共池控制台差异(仅 POOL_TYPE=公共池)**: 第 3 步资源池类型选**公共资源池**(无"选择专属资源池"项,部署副本数照常)。
 > **公共池 PD routeserver 规格(仅 pd 形式)**: 第 5 步 5.1 实例规格处选**公共池预置 CPU 规格(vcpus≥4/内存≥16GB)**,公共池无自定义规格入口;专属池保持自定义规格 card=0 不变,single/multi_node 无 routeserver 单元不涉及。
 > **本小节是打印输出模板,不是让用户查阅的文档。** 用户选择方式 B 后,skill 按 **`references/modelarts-console-guide.md` 第一节的 9 步结构**完整打印到对话中,并把所有占位符(`{CODE_OBS_PATH}`/`{MODEL_PATH}`/`SWR_IMAGE_ADDRESS`/服务名/场景取值等)替换为 4.0 方案输入的实际值,输出一份该模型专属的分步指导。控制台路径以实际版本为准(公有云新版入口: 左侧菜单 **模型推理 > 在线推理**;部分版本为 **模型部署 > 在线服务**)。
-> **打印格式(强制)**: 每步用 `**第 N 步 — <标题>**` 开头(1 进入部署页面 / 2 基础信息 / 3 资源配置 / 4 模型配置 / 5 单元配置(含启动命令/健康检查/文件存储挂载) / 6 部署管理配置 / 7 部署超时时间 / 8 亲和调度 / 9 确认部署),下方列出该步要做的具体动作与**已填好的具体值**(不是占位符、不是"按场景选择"式描述);3 种部署形式差异(见 4.4 与 reference 速查表)在打印时直接展开为该形式对应的确定值。整个输出必须自包含——用户无需打开任何其他文件。**关键取值速查与字段归属**(每个值填到其标注的归属步骤,禁止跨步骤放置)见 `references/modelarts-console-guide.md` 第一节分步骤表格,速览: 服务名大小写字母/数字/中划线/下划线/中文,1-128 位,禁小数点等特殊字符(第 2 步);权重挂载 `/home/ma-user/model`(第 4 步);code 挂载 `CODE_OBS_PATH → /home/ma-user/code/`(第 5 步 5.5 文件存储挂载);镜像 `SWR_IMAGE_ADDRESS`(tag 以模型文档为准,勿用 latest)(第 5 步 5.1 推理单元基础);单元副本数 R/实例数 N(第 5 步 5.1);**容器端口 8080 仅属第 6 步部署管理配置,第 5 步无"容器端口"项**(见下方端口层级规则);探针命令 `bash /home/ma-user/code/health_check[_<role>].sh startup|readiness|liveness`(按单元指向,第 5 步 5.4);启动延迟 **300s**/失败次数 **300**/超时 60s/周期 60s(第 5 步 5.4);启动命令 **`bash /home/ma-user/code/start_vllm[_<role>].sh`**(按单元指向,禁 sh)(第 5 步 5.3);PD 单元名小写 `routeserver`/`prefill`/`decode`(第 5 步 5.1);pd 三单元 cmd 各自指向 `start_vllm_<role>.sh`(**无需注入任何 envs**,PORT 已在脚本内按角色内置默认值),与第 6 步"容器端口"(8080)是两个层级;multi_node 亲和调度强亲和指向同一超节点(亲和组实例数=N)(第 8 步)。
+> **打印格式(强制)**: 每步用 `**第 N 步 — <标题>**` 开头(1 进入部署页面 / 2 基础信息 / 3 资源配置 / 4 模型配置 / 5 单元配置(含启动命令/健康检查/文件存储挂载) / 6 部署管理配置 / 7 部署超时时间 / 8 亲和调度 / 9 确认部署),下方列出该步要做的具体动作与**已填好的具体值**(不是占位符、不是"按场景选择"式描述);3 种部署形式差异(见 4.4 与 reference 速查表)在打印时直接展开为该形式对应的确定值。整个输出必须自包含——用户无需打开任何其他文件。**关键取值速查与字段归属**(每个值填到其标注的归属步骤,禁止跨步骤放置)见 `references/modelarts-console-guide.md` 第一节分步骤表格,速览: 服务名大小写字母/数字/中划线/下划线/中文,1-128 位,禁小数点等特殊字符(第 2 步);权重挂载 `/home/ma-user/model`(第 4 步);code 挂载 `CODE_OBS_PATH → /home/ma-user/code/`(第 5 步 5.5 文件存储挂载);镜像 `SWR_IMAGE_ADDRESS`(tag 以模型文档为准,勿用 latest)(第 5 步 5.1 推理单元基础);单元副本数 R/实例数 N(第 5 步 5.1);**容器端口 8080 仅属第 6 步部署管理配置,第 5 步无"容器端口"项**(见下方端口层级规则);探针命令 `bash /home/ma-user/code/health_check[_<role>].sh startup|readiness|liveness`(按单元指向,第 5 步 5.4);启动延迟 **60s**/失败次数 **300**/超时 60s/周期 60s(第 5 步 5.4);启动命令 **`bash /home/ma-user/code/start_vllm[_<role>].sh`**(按单元指向,禁 sh)(第 5 步 5.3);PD 单元名小写 `routeserver`/`prefill`/`decode`(第 5 步 5.1);pd 三单元 cmd 各自指向 `start_vllm_<role>.sh`(**无需注入任何 envs**,PORT 已在脚本内按角色内置默认值),与第 6 步"容器端口"(8080)是两个层级;multi_node 亲和调度强亲和指向同一超节点(亲和组实例数=N)(第 8 步)。
 > **端口层级强制规则(强制,违反=指导作废)**: 端口在控制台指导中出现于**两个不同层级**,必须严格区分归属:
 > ① **第 5 步单元配置-环境变量(角色端口)**: PD 分离时**三单元无需注入任何环境变量**(`PORT` 已在脚本内按角色内置默认值 routeserver=8080/prefill=8080/decode=7100,角色由 cmd 指向 `start_vllm_<role>.sh` 区分)——与第 6 步"容器端口"(8080)是两个层级;非 PD 分离场景 envs 不填(脚本默认 8080,与下方"环境变量唯一来源"规则一致)**;
 > ② **第 6 步部署管理配置-容器端口**: **单一值 8080**,是**服务级对外端口**(与启动脚本 `PORT` 默认值一致,console-guide.md 第 6 步)。**禁止**将 PD 三角色差异端口填入第 6 步"容器端口"(该处只接受单一 8080);**禁止**在第 5 步单元配置中写入"容器端口"配置项(该表格无此字段,console-guide.md 第 5 步)。
@@ -365,53 +366,29 @@ version: 1.1.1
 > 1. **5.1 推理单元基础** — 单元名称(single=`master`;multi_node=`master`+`worker`;pd=`routeserver`+`prefill`+`decode`,小写)、单元副本数 R(`group_count`,1.2c 确认值默认 1)、单元部署实例数 N(`count`,按形态自适应:single=1/multi_node master=1 worker=N-1/pd routeserver=1 prefill=跨节点数(PP 节点数或 DP 节点数) decode=跨节点数(DP 节点数))、实例规格(npu=本单元单实例卡数,single/multi_node=flavor TP_SIZE,**pd prefill/decode=flavor 每实例单节点内所有并行度乘积 TP×PCP 或 TP×DCP(以文档为准)**,**pd routeserver: 专属池 custom_spec card=0 替代 flavor(资源池无 0 卡预置规格),公共池选预置 CPU 规格 flavor(vcpus≥4/16GB)**;`recovery=Instance`+`termination_grace=1s` 三种形态共用,routeserver 不消耗 NPU)、镜像地址(`SWR_IMAGE_ADDRESS`,3 种形态共用);
 > 2. **5.2 环境变量** — 按下方"环境变量唯一来源"规则:single 形态写"无需填写任何环境变量";multi_node 写 ModelArts 自动注入项(`GLOBAL_RANK_TABLE_FILE_PATH`/`POD_IP`,**用户不手动填,仅说明由平台注入**)与 `DP_LB_MODE`(可选,默认加 `--headless`);pd 三单元无需注入任何环境变量(角色由 cmd 指向 `start_vllm_<role>.sh` 区分,PORT 已在脚本内按角色内置默认值 routeserver=8080/prefill=8080/decode=7100);**pd routeserver 单元可选注入 `PREFILLER_HOSTS_ENV`/`PREFILLER_PORTS_ENV`/`DECODER_HOSTS_ENV`/`DECODER_PORTS_ENV` 作为兜底**(平台未注入 `GLOBAL_RANK_TABLE_FILE_PATH` 时,routeserver 从 envs 推导 hosts;平台已注入时 rank table 优先)与 `PREFILL_DP_SIZE`/`DECODE_DP_SIZE`(master 集合模式,默认 1=独立引擎全部实例路由),
 > 3. **5.3 文件存储挂载** — 仅 code 目录表格(`CODE_OBS_PATH` → `/home/ma-user/code/`,勾选 host_cache);**权重已在第 4 步模型配置挂载,本步不重复挂载**;3 种形态共用(多实例/pd 各单元共享同一 code 目录)。**必须在启动命令/健康检查子章节之前打印**——启动命令与探针命令引用 `/home/ma-user/code/`,文件存储挂载先于命令子章节说明挂载关系;
-> 4. **5.4 健康检查** — 三层探针表格(启动/就绪/存活),每层含命令 `bash /home/ma-user/code/health_check[_<role>].sh startup|readiness|liveness`(single 为 health_check.sh,multi_node/pd 按单元指向 `health_check_<role>.sh`)+ 启动延迟 **300s** + 超时 60s + 周期 60s + 失败次数 **300**;3 种形态探针行为差异(single/单实例探本地 /health;multi_node worker 探 master /health;pd decode 独立 API 端口、pd routeserver 查 route-server 进程、readiness 探 HTTP)在表格下方注释说明,不在表格中分裂列;
+> 4. **5.4 健康检查** — 三层探针表格(启动/就绪/存活),每层含命令 `bash /home/ma-user/code/health_check[_<role>].sh startup|readiness|liveness`(single 为 health_check.sh,multi_node/pd 按单元指向 `health_check_<role>.sh`)+ 启动延迟 **60s** + 超时 60s + 周期 60s + 失败次数 **300**;3 种形态探针行为差异(single/单实例探本地 /health;multi_node worker 探 master /health;pd decode 独立 API 端口、pd routeserver 查 route-server 进程、readiness 探 HTTP)在表格下方注释说明,不在表格中分裂列;
 > 5. **5.5 启动命令** — `bash /home/ma-user/code/start_vllm[_<role>].sh`(禁 sh,按单元指向各自专用脚本: single=start_vllm.sh,multi_node=start_vllm_master.sh/start_vllm_worker.sh,pd=start_vllm_routeserver.sh/start_vllm_prefill.sh/start_vllm_decode.sh;pd routeserver 脚本优先从 `GLOBAL_RANK_TABLE_FILE_PATH` 推导 prefiller/decoder hosts 与 ports(按 `PREFILL_DP_SIZE`/`DECODE_DP_SIZE` 模式取 master 集合: 默认独立引擎=全部实例,单引擎跨实例 DP=仅组内首实例),平台未注入 rank table 时 fallback 到 `PREFILLER_HOSTS_ENV`/`DECODER_HOSTS_ENV` 等 envs,复制 `routeserver/` 到 /tmp 经 config_generator 生成 route-server.yaml 后 exec 运行 RouteServer,部署时无需也不应让用户填写 hosts/ports 占位符);
 > **输出自包含(强制)**: 各步打印时把占位符全部替换为该模型的确定值;`references/modelarts-console-guide.md` 与 `references/deployment-form-decision.md` 仅供 skill 填充取值时参考,**不推给用户**。
-> **控制台指导展示后主动询问 API 部署(强制)**: 输出完整 9 步控制台指导后,**必须立即用 AskUserQuestion 交互式询问**: 是否由 skill 直接通过 API 代为部署(方式 A)?(options: 代为部署,提供 IAM Token / 自己在控制台操作)。若用户同意,按 4.3 方式 A 执行;若用户选择控制台操作,则结束交付。**不得默认用户自己操作控制台,也不得默认替用户部署——必须询问**;**禁止**输出指导后不加询问静默等待。
+> **控制台指导展示后主动询问 API 部署(强制)**: 输出完整 9 步控制台指导后,**必须立即用 AskUserQuestion 交互式询问**: 是否由 skill 直接通过 API 代为部署(方式 A)?(options: 代为部署(委托 infer2-management skill) / 自己在控制台操作)。若用户同意,按 4.3 方式 A 执行;若用户选择控制台操作,则结束交付。**不得默认用户自己操作控制台,也不得默认替用户部署——必须询问**;**禁止**输出指导后不加询问静默等待。
 
-### 4.3 方式 A: 调用 create_infer_service.py 部署(API 自动)
+### 4.3 方式 A: 通过推理 2.0 管理 skill 部署(API 自动)
 
-> **方式 A 前置**: 需 `--endpoint`(ModelArts 服务端点,与资源池同区域,统一 `modelarts.<region>.myhuaweicloud.com`)、`--project-id`(32 位 UUID,获取 token 后自动查询)、`--workspace-id`(POST 创建请求 body 顶层字段,GET 查询接口须带 `X-Workspace-Id` 头 + URL 双查询参数)、token(环境变量 `IAM_TOKEN` 推荐,或 `--token-file <600 权限文件>`)——环境信息(域名/区域/工作空间)已在"交互式确认规范"或 4.0 用 AskUserQuestion 确认;IAM 凭据用 AskUserQuestion 收集。
-> **⚠️ 详细流程约束(token 安全传递/超长 token/IAM 凭据三要素顺序/PROJECT_NAME/project-id 自动查询/workspace 传参/资源池与节点查询/公共池 flavor 查询/8006 服务名占用处理/8118 资源不足处理/host_cache/envs/请求体顶层平铺结构/A5 特殊字段)见 `references/api-deployment-guide.md`**(运行时按需加载,主文档仅保留核心约束)**。关键约束速览(违反=请求失败):
-> 1. **token 安全传递**: 禁命令行明文(`--token` 已移除);Windows 用环境变量 `IAM_TOKEN`,Linux 可 `--token-file`(600);Agent Bash 独立 shell——`IAM_TOKEN=<token> python scripts/...` 单条命令内完成;超长 PKI token(8KB+)禁 AskUserQuestion 传递,改用 `/tmp/` 临时 Python 脚本读取(详见 reference §2)
-> 2. **token 获取**: 必须用 Python requests 调 IAM API(禁 curl `-d` 拼接);必须 project scope(禁 domain scope);IAM 域名 + project_name 必须先 AskUserQuestion 确认(region 含 `.beta` 时 project_name 去后缀);提取用 Python 正则(禁 shell 管道);凭据三要素顺序「账号名→IAM 用户名→密码」(详见 reference §2)
-> 3. **workspace 传参**: GET 查询接口带 `X-Workspace-Id` 头 + URL 双查询参数 `?workspaceId={}&workspace_id={}`(除工作空间列表接口);POST 创建请求 body 顶层 `workspace_id` 字段(非头/非 URL 参数)——`create_infer_service.py create` 自动注入;缺失报 8179(详见 reference §3)
-> 4. **flavor 获取(按 POOL_TYPE)**: **专属池**查 ShowInferServiceCluster `GET /v2/{project_id}/services/clusters/{pool_id}` 取 `flavors[].id`(按 `ascend.npu` 选);**公共池**查 `GET /v2/{project_id}/services/flavors?type=MANAGED&limit=500&offset=0` 取 `data[]`(category=ASCEND 按 `ascend.npu` 选,`sold_out=true` 剔除,`total>len(data)` 翻页;仅 pd 形式的 routeserver 选 category=CPU 且 vcpus≥4/内存≥16GB);禁从节点规格推导(详见 reference §1.3/§4.4)
-> 5. **请求体顶层平铺结构**: 非 `service.deployment.roles[]` 包裹;顶层 `workspace_id` 必填;`runtime_config.service_invoke` 三项(port=8080/auth_type/protocol=HTTP)必填;`deploy_timeout_minutes=300`;探针 `failure_threshold=300`/`initial_delay_seconds=300`/`period_seconds=60`;`group_configs[].weight=100` + `service_limit` 三项(request_timeout=300/request_size_limit=20/rate_limit)必填(详见 reference §11 与 `references/modelarts-console-guide.md` 第三节)
-> 6. **A5 特殊字段**: 950 系列资源池须 `--chip-model a5`,脚本自动注入 `workload_type="LWS"`/`advanced_config`/`secret_type="dew"` 等;`async_scheduling=true` 所有芯片骨架默认注入(排队等待,资源不足时异步排队而非 8118 拒绝);非 A5 不注入其他 A5 字段(详见 reference §12)
-> 7. **部署前必查资源池可用卡数(仅专属池)**: `GET /v2/{project_id}/pools/{pool_id}/nodes` 汇总 `availableResources`;可用 < 需要时**告知用户"资源不足,任务将排队等待(async_scheduling=true 已默认注入)"然后继续创建**(不阻断,平台收到请求后异步排队,资源释放后自动调度);8118 仅在 async_scheduling 未生效时发生。公共池无 pool_id 与节点查询接口,跳过本步(资源不足由平台排队)(详见 reference §5/6/7)
-> 8. **8006/8118 处理**: 不自动停止任何服务;查占用服务清单告知用户;换新服务名(原名加 `-2`);用户明确指示才执行 stop 指定 service_id;禁止 DELETE(详见 reference §6/7)
-> 9. **公共池 flavor 查询与匹配**: `GET /v2/{project_id}/services/flavors?type=MANAGED&limit=500&offset=0`(agent 手动调用,带双 workspace 查询参数 + `X-Workspace-Id` 头);响应列表在 `data[]`(非 `flavors[]`),按 `category` 区分 CPU/ASCEND——ASCEND 单元按 `ascend.npu` 匹配卡数、`sold_out=true` 剔除、`total>len(data)` 按 `offset` 翻页;PD routeserver 选 `category=CPU` 且 `vcpus≥4`、`memory≥16777216`(KB,16GB=16777216KB,与 custom_spec 口径不同),Other 自定义输入须校验存在于响应中(详见 reference §1.3/§4.4)
-> 10. **候选展示与确认**: 多条目匹配同一卡数时 AskUserQuestion 列候选(id/type_alias/vcpus/内存),与步骤 1.1 芯片型号明显不符时标注由用户确认(禁建 type_alias→芯片硬编码映射);高规格 routeserver 可提升性能与并发处理能力
+> 本 skill 负责构建请求体,实际 API 调用委托给 `huawei-cloud-modelarts-infer2-management` skill。
 
-**基础命令(推荐骨架 + `--pool-id`/`--model-obs-path`/`--code-obs-path` 自动构建,host_cache 自动注入;复杂结构用 `--raw-json` 整体传入)**:
+**前置**: 加载 `huawei-cloud-modelarts-infer2-management` skill(若未安装则按 4.1 依赖检查经华为云 skill 市场官网获取安装命令)。鉴权(endpoint/workspace/project-id/IAM token/AK-SK)由 infer2-management skill 处理。
 
-```bash
-# 创建在线服务(单部署单元;--role 按部署形式传: single=1 个 master;multi_node=2 个 master+worker;pd=3 个 routeserver+prefill+decode)
-# token 安全提供: 环境变量 IAM_TOKEN(推荐,不进进程 argv),或 --token-file <文件>(权限 600)
-# --chip-model: 目标资源池芯片型号。默认 a2(910B)/a3(910C)走原骨架;
-#               部署到 A5(950 系列 snt9e)时必须显式传 a5,脚本自动补充 A5 特殊字段
-# --pool-id/--model-obs-path/--code-obs-path: 骨架路径自动填 pool_id/model(权重挂载)/
-#                files[](code 挂载),均默认 host_cache=true(本地加速,所有芯片必开)
-# --pool-id: 专属池必传;公共池不传(请求体无 pool_id,规格用公共池预置 flavor)
-# --role-extra-json: 按单元名补 flavor/image 等字段(如 {"role-1":{"flavor":"...","image":{"source":"SWR","swr_path":"..."}}})
-# --routeserver-custom-spec: PD 分离 routeserver 单元 custom_spec(card=0,routeserver 不消耗 NPU,资源池无 0 卡预置 flavor 时必填),
-#                      自动注入 custom_spec 替代 flavor(recovery/termination_grace 与其他单元一致,骨架默认 Instance+1s);
-#                      仅专属池——公共池 routeserver 改用预置 CPU 规格 flavor(vcpus≥4/16GB)经 --role-extra-json '{"routeserver":{"flavor":"<id>"}}' 注入;`--routeserver-image <SWR地址>` 指定 routeserver 单元 RouteServer 镜像(pd 必填)
-IAM_TOKEN=<IAM_TOKEN> python scripts/create_infer_service.py create \
-    --endpoint https://modelarts.cn-north-4.myhuaweicloud.com \
-    --project-id <PROJECT_ID> \
-    --workspace-id <WORKSPACE_ID> \
-    --service-name qwen3-8b \
-    --chip-model a5 \
-    --pool-id <POOL_ID> \
-    --model-obs-path obs://<bucket>/<prefix>/model/<模型名> \
-    --code-obs-path obs://<bucket>/<prefix>/code \
-    --role "name=role-1,replicas=1" \
-    --role-extra-json '{"role-1": {"flavor": "modelarts.vm.arm.24u.192g.npu.1snt9e", "image": {"source": "SWR", "swr_path": "swr.xxx/vllm-ascend:tag"}}}'
-# 或 --raw-json '{"name": "...", "type": "REAL_TIME", ...}'  # 完整平铺请求体见 reference(脚本自动补 host_cache/A5 字段)
-```
+**流程**:
+1. **构建请求体**: 按 4.4 映射表 + API 部署前置校验规则,构建 CreateInferService 请求体 JSON,写入 `/tmp/create_service_body.json`(含 workspace_id/flavor/image/探针/A5 字段等)
+2. **DryRun 校验**: 调用 infer2-management 的 `create_infer_service` 操作加 `--dryrun` 复核请求
+3. **用户确认**: 展示请求摘要,等待用户确认
+4. **执行创建**: 调用 infer2-management 的 `create_infer_service --body-file /tmp/create_service_body.json`
+5. **记录结果**: 服务 id/status 与调用端点
+
+> **关键约束(违反=请求失败)**:
+> 1. **请求体顶层平铺结构**: 非 `service.deployment.roles[]` 包裹;顶层 `workspace_id` 必填;`runtime_config.service_invoke` 三项(port=8080/auth_type/protocol=HTTP)必填;`deploy_timeout_minutes=300`;探针 `failure_threshold=300`/`initial_delay_seconds=60`/`period_seconds=60`;`group_configs[].weight=100` + `service_limit` 三项(request_timeout=300/request_size_limit=20/rate_limit)必填(详见 `references/modelarts-console-guide.md` 第三节)
+> 2. **A5 特殊字段**: 950 系列资源池须经 `--chip-model a5` 由 infer2-management 请求体注入 `workload_type="LWS"`/`advanced_config`/`secret_type="dew"` 等;`async_scheduling=true` 所有芯片默认注入(排队等待,资源不足时异步排队而非 8118 拒绝);非 A5 不注入其他 A5 字段
+> 3. **8006/8118 处理**: 不自动停止任何服务;查占用服务清单告知用户;换新服务名(原名加 `-2`);用户明确指示才执行 stop 指定 service_id;禁止 DELETE
+> 4. **候选展示与确认**: 多条目匹配同一卡数时 AskUserQuestion 列候选(id/type_alias/vcpus/内存),与步骤 1.1 芯片型号明显不符时标注由用户确认(禁建 type_alias→芯片硬编码映射);高规格 routeserver 可提升性能与并发处理能力
 
 ### 4.4 3 种部署形式 → 部署配置映射(API group_configs/unit_configs 与控制台单元共用)
 
@@ -428,15 +405,17 @@ IAM_TOKEN=<IAM_TOKEN> python scripts/create_infer_service.py create \
 
 ### 4.5 配套生命周期管理(方式 A API 自动)
 
-| 操作 | 命令 | 说明 |
-|------|------|------|
-| 扩缩容 | `IAM_TOKEN=<IAM_TOKEN> python scripts/create_infer_service.py scale --service-id <ID> --deployment-id <DID> --replicas 2` | 调整部署副本数(token 用环境变量或 `--token-file`,禁止命令行明文) |
-| 更新配置 | 新版 API(UpdateService/重新部署) | 按需参考官方 API |
-| 资源释放 | **不自动操作** | 资源不足时 `async_scheduling=true` 已默认注入排队等待(不阻断创建);服务名占用(8006)时换新服务名;**8118 仅在 async_scheduling 未生效时发生**——查可用卡数 + 占用清单告知用户,由用户自行在控制台停止,或明确指示 skill 停止指定 service_id(见 reference §6/7)。**禁止 skill 主动调 `POST /services/{sid}/stop|start` 触发实例重建/重启拉取修复后的 OBS 产物**——实例反复 readiness 失败自然重启会触发 OBS 重新拉取(host_cache 在实例销毁时清理);修复产物上传 OBS 后告知用户由用户决定是否 stop/start,不得擅自调用服务生命周期 API 中断平台已投入的算力调度与权重加载 |
+| 操作 | 委托 infer2-management 操作 | 说明 |
+|------|---------------------------|------|
+| 扩缩容 | `update_infer_deployment_scale` | 调整部署副本数 |
+| 查看事件 | `list_infer_service_events` | 排障时查看部署事件 |
+| 查看日志 | `service-logs`(LTS) | 查看运行日志(需服务已开 LTS 上报) |
+| 启停服务 | `start_infer_service` / `stop_infer_service` | 由用户明确指示才执行 |
+| 资源释放 | **不自动操作** | 资源不足时 `async_scheduling=true` 已默认注入排队等待(不阻断创建);服务名占用(8006)时换新服务名;**8118 仅在 async_scheduling 未生效时发生**——查可用卡数 + 占用清单告知用户,由用户自行在控制台停止,或明确指示 skill 停止指定 service_id。**禁止 skill 主动调 stop/DELETE 触发实例重建/重启拉取修复后的 OBS 产物**——实例反复 readiness 失败自然重启会触发 OBS 重新拉取(host_cache 在实例销毁时清理);修复产物上传 OBS 后告知用户由用户决定是否 stop/start,不得擅自调用服务生命周期 API 中断平台已投入的算力调度与权重加载 |
 
 ## 步骤 5: 验证服务就绪与获取调用端点(两种方式通用)
 
-**方式 A(API 自动)**: `IAM_TOKEN=<IAM_TOKEN> python scripts/create_infer_service.py list --endpoint ... --project-id ... --workspace-id <WORKSPACE_ID>`(拿 service_id,**所有环境必须带 workspace-id,GET 接口 `cmd_list`/`cmd_show` 已用 `append_workspace_query()` 拼接 `?workspaceId={}&workspace_id={}` 双查询参数 + `X-Workspace-Id` 头,不带则查到其他工作空间服务或空,误判无同名服务**);`... show --endpoint ... --project-id ... --workspace-id <WORKSPACE_ID> --service-id <SERVICE_ID>`(拿部署状态与调用端点)。**⚠️ show 后逐单元核对 `unit_configs[].files/envs/flavor` 回显与提交请求体一致**(实测服务状态循环期间平台丢失 decode 单元 files 挂载,回显 files 为空时须更新服务配置补齐后再验证)。**⚠️ list API 响应字段是 `data[]`(非 `services[]`/`items[]`)**: create_infer_service.py 已按 `data` 字段解析;若用其他脚本调 list API,必须取 `resp.json()["data"]`,取错字段会显示空列表误判无服务。**⚠️ list 查不到 ≠ 服务不存在**: GetServices(list) 可能不返回 FAILED/DELETING/STOPPING 等非运行态服务,但该服务仍占用资源池卡数(见 4.3"失败/旧服务资源清理");判断是否有同名/旧服务,以**资源池可用卡数**与 create 返回的 `8006`/`8118` 为准,不要因 list 为空就认定可安全创建。
+**方式 A(API 自动)**: 委托 `huawei-cloud-modelarts-infer2-management` skill 的 `list_infer_services` 操作查询服务列表(拿 service_id);再委托 `show_infer_service` 操作查询服务详情(拿部署状态与调用端点)。**⚠️ show 后逐单元核对 `unit_configs[].files/envs/flavor` 回显与提交请求体一致**(实测服务状态循环期间平台丢失 decode 单元 files 挂载,回显 files 为空时须更新服务配置补齐后再验证)。**⚠️ list 查不到 ≠ 服务不存在**: GetServices(list) 可能不返回 FAILED/DELETING/STOPPING 等非运行态服务,但该服务仍占用资源池卡数;判断是否有同名/旧服务,以**资源池可用卡数**与 create 返回的 `8006`/`8118` 为准,不要因 list 为空就认定可安全创建。
 
 **方式 B(控制台手动)**: 在线服务列表页查看状态,单击服务名进入详情页获取 **"公网调用 URL"**(`access_address`)。
 
@@ -464,29 +443,28 @@ python scripts/test_inference.py --url https://<modelarts-inference-endpoint>/v1
 
 - 模型/部署形式/部署方式等**一切决策点先用 AskUserQuestion 与用户确认**,禁止替用户决策
 - 镜像 tag 与启动参数**一律以 vllm-ascend 模型文档为准**;官方文档不可达时按降级机制披露
-- 生成产物前**重新 Read/grep 模板与 SKILL.md**(以磁盘当前内容为准),确定性取值(端口 8080/失败次数 300/启动延迟 300s)不凭记忆填
-- token/AK-SK **经环境变量或 600 权限 token-file 传递**;提取 token 用 Python 正则,禁 shell 管道
+- 生成产物前**重新 Read/grep 模板与 SKILL.md**(以磁盘当前内容为准),确定性取值(端口 8080/失败次数 300/启动延迟 60s)不凭记忆填
+- AK/SK **经环境变量传递**;IAM token/endpoint/workspace 由 `huawei-cloud-modelarts-infer2-management` skill 处理
 - 部署失败重试前先查资源池可用卡数;资源不足时 `async_scheduling=true` 已默认注入排队等待(不阻断创建);**8118 仅在 async_scheduling 未生效时发生**——查占用清单告知用户由用户决定是否释放(禁止 skill 自动 stop/DELETE);本方案仅适用于功能验证/原型测试
 
 ## 常见问题排查
 
-> **完整排查表(现象→根因→排查动作,20+ 项)见 `references/troubleshooting.md`**(运行时按需加载)。高频问题速览: ① 服务反复重启 → 启动延迟 300s + 失败次数 300;② `ValueError: No available memory for the cache blocks` → TP_SIZE 动态推导或权重装不下(1.1 TP 候选已按 KV cache≥1GB 第四条件前置剔除);③ PD 分离 `RuntimeError: src size vs slice size` CUDAGraph 捕获崩溃 → PD 分离 MODEL_ARGS 移除 `--speculative-config`(MTP 是单引擎内优化);④ `pydantic ValidationError: Flash Comm v1 only supported when tp_size > 1` → TP=1 时 `--additional-config` 移除 `enable_flashcomm1`(H17 硬性校验;TP>1 时按模型文档携带,不限制);⑤ `exec format error` → 镜像架构非 arm64;⑥ `Syntax error: "(" unexpected` → 启动命令用 `bash`(非 sh);⑦ `Repo id must be in the form...` → 权重未挂载(MODEL_PATH 下无 config.json);⑧ 8006/8118/8179/6404/8003/6400 等 ModelArts API 错误码处理见 reference §6/7/11;⑨ 401 `decrypt token fail` → token 失效或复制截断(reference §2);⑩ **TP≥8 混合注意力架构 `RuntimeError: expected src to have a size equal to the slice of self. src size = [B, 5120], slice size = [B/TP, 5120]`** → 加 `--enforce-eager` 跳过 CUDAGraph 捕获并移除 `--compilation-config`(H27 强制校验,见 3.2);⑪ PD routeserver readiness 未通过 → RouteServer readiness 判定 prefill≥1 且 decode≥1 就绪,检查后端 prefill/decode 单元 `/health` 就绪与路由表推导(H29 强制校验配置生成正确性);⑫ routeserver `Permission denied`/`target dir is invalid` → OBS 文件存储挂载不保留执行位/config 子目录缺失,复制制品到 /tmp 后补 `chmod +x` 与 `mkdir -p config`(模板已内置,H29 校验);⑬ **单实例 `zmq ZMQError: Address already in use`(kv_port+rank 端口冲突)且同配置对照实例成功** → hostNetwork 下 pod 与节点其他进程共享端口空间,属带外间歇性冲突非配置错误,处理: kv_port 基址上移 ≥40000(prefill/decode 错开百位)重传后重启实例(H19 推荐);⑭ **实例日志 `Application startup complete` 且 /health 200 但实例永不就绪** → 探针与启动脚本端口推导不对称(如 decode rank 偏移无 DP>1 守护,rank table 非首位实例探 7101 而实际监听 7100),日志特征: 全日志无 127.0.0.1 回环请求;多实例部署**优先做实例间对照**(一成功一失败的差异点即根因),模板已加 DECODE_DP_SIZE>1 守护(H22 校验对称性);⑮ **`To serve at least one request with the model's max seq len (N), X GiB is needed, larger than available`** → max_model_len 超单卡 KV 实测上限(跨拓扑移植值或文档示例值本身超上限,均会触发),按 min(目标拓扑文档示例值, 引擎实测上限−余量) 重取(实测 GLM-5.2-w8a8c8 TP16 引擎上限 30080 **低于**文档单节点示例值 32768,1P1D/2P2D 均复现);已知实测上限经 `--max-model-len-cap` 传入 check_artifacts.py H35 硬性拦截,1.1 判据已加 max_model_len 单请求核算项(剩余 KV ≥ 单 token KV/卡 × max_model_len) + 权重 ×1.12 + 激活项修正;⑯ 服务级异常先查 **events 接口**(`GET /v2/{project_id}/services/{sid}/events`): 人为停止(`Stopping deployment`)、调度失败、容器崩溃可 5 分钟内区分。
+> **完整排查表(现象→根因→排查动作,20+ 项)见 `references/troubleshooting.md`**(运行时按需加载)。高频问题速览: ① 服务反复重启 → 启动延迟 60s + 失败次数 300;② `ValueError: No available memory for the cache blocks` → TP_SIZE 动态推导或权重装不下(1.1 TP 候选已按 KV cache≥1GB 第四条件前置剔除);③ PD 分离 `RuntimeError: src size vs slice size` CUDAGraph 捕获崩溃 → PD 分离 MODEL_ARGS 移除 `--speculative-config`(MTP 是单引擎内优化);④ `pydantic ValidationError: Flash Comm v1 only supported when tp_size > 1` → TP=1 时 `--additional-config` 移除 `enable_flashcomm1`(H17 硬性校验;TP>1 时按模型文档携带,不限制);⑤ `exec format error` → 镜像架构非 arm64;⑥ `Syntax error: "(" unexpected` → 启动命令用 `bash`(非 sh);⑦ `Repo id must be in the form...` → 权重未挂载(MODEL_PATH 下无 config.json);⑧ 8006/8118/8179/6404/8003/6400 等 ModelArts API 错误码处理委托 infer2-management skill 查询;⑨ 401 `decrypt token fail` → token 失效或复制截断(infer2-management 鉴权处理);⑩ **TP≥8 混合注意力架构 `RuntimeError: expected src to have a size equal to the slice of self. src size = [B, 5120], slice size = [B/TP, 5120]`** → 加 `--enforce-eager` 跳过 CUDAGraph 捕获并移除 `--compilation-config`(H27 强制校验,见 3.2);⑪ PD routeserver readiness 未通过 → RouteServer readiness 判定 prefill≥1 且 decode≥1 就绪,检查后端 prefill/decode 单元 `/health` 就绪与路由表推导(H29 强制校验配置生成正确性);⑫ routeserver `Permission denied`/`target dir is invalid` → OBS 文件存储挂载不保留执行位/config 子目录缺失,复制制品到 /tmp 后补 `chmod +x` 与 `mkdir -p config`(模板已内置,H29 校验);⑬ **单实例 `zmq ZMQError: Address already in use`(kv_port+rank 端口冲突)且同配置对照实例成功** → hostNetwork 下 pod 与节点其他进程共享端口空间,属带外间歇性冲突非配置错误,处理: kv_port 基址上移 ≥40000(prefill/decode 错开百位)重传后重启实例(H19 推荐);⑭ **实例日志 `Application startup complete` 且 /health 200 但实例永不就绪** → 探针与启动脚本端口推导不对称(如 decode rank 偏移无 DP>1 守护,rank table 非首位实例探 7101 而实际监听 7100),日志特征: 全日志无 127.0.0.1 回环请求;多实例部署**优先做实例间对照**(一成功一失败的差异点即根因),模板已加 DECODE_DP_SIZE>1 守护(H22 校验对称性);⑮ **`To serve at least one request with the model's max seq len (N), X GiB is needed, larger than available`** → max_model_len 超单卡 KV 实测上限(跨拓扑移植值或文档示例值本身超上限,均会触发),按 min(目标拓扑文档示例值, 引擎实测上限−余量) 重取(实测 GLM-5.2-w8a8c8 TP16 引擎上限 30080 **低于**文档单节点示例值 32768,1P1D/2P2D 均复现);已知实测上限经 `--max-model-len-cap` 传入 check_artifacts.py H35 硬性拦截,1.1 判据已加 max_model_len 单请求核算项(剩余 KV ≥ 单 token KV/卡 × max_model_len) + 权重 ×1.12 + 激活项修正;⑯ 服务级异常先查**部署事件**(委托 infer2-management 的 `list_infer_service_events` 操作): 人为停止(`Stopping deployment`)、调度失败、容器崩溃可 5 分钟内区分。
 
 ## 参考文件
 
 - `references/deployment-form-decision.md` — **部署形式决策矩阵(3 形式全覆盖)**: 3 形式对比、ModelArts 关键概念(部署单元/推理单元/副本数/超节点亲和组)、四阶段决策流程(1.2a~1.2d)、模型规模×硬件速查、副本/实例取舍算法、形式×步骤影响矩阵
 - `references/modelarts-console-guide.md` — **新版在线服务部署详解**: 控制台 9 步分步操作 + 3 形式控制台速查表;CreateInferService 顶层平铺请求体 JSON 示例 + 字段说明、3 形式 → group_configs/unit_configs 映射矩阵、探针配置、生命周期 API
+- `huawei-cloud-modelarts-infer2-management` skill — **推理 2.0 平台 API 全生命周期管理**(create/list/show/scale/events/logs/flavor/资源池),本 skill 步骤 4 方式 A / 步骤 5 方式 A / 排障时嵌套调用
 - `references/vllm-ascend-model-doc-guide.md` — vllm-ascend 模型适配文档查阅指南:URL 结构、模型页面章节、镜像 tag 提取、部署形式线索、常见环境变量速查
 - `references/ascend-hardware-matrix.md` — 昇腾芯片型号(A2/A3/310P)速查:产品形态、显存、不同芯片 × 模型规模的卡数配置
-- `references/iam-policies.md` — **IAM 最小权限策略**(OBS/SWR/ModelArts/IAM 各操作所需 Action 与 IAM API token 获取请求体示例)
+- `references/iam-policies.md` — **IAM 最小权限策略**(OBS/SWR/ModelArts 各操作所需 Action)
 - `references/verification-method.md` — **部署验证方法**(方式 A/B 验证步骤、OpenAI 兼容调用检查、常见验证失败定位)
 - `references/acceptance-criteria.md` — **验收标准**(部署成功判定、产物核对清单)
 - `references/artifact-check.md` — **部署产物自检清单**(上传 OBS 前强制关卡): 可用性硬性(H01~H35)+ 性能软性(S01~S04),对照华为云最佳实践 + vllm-ascend 模型文档
 - `references/troubleshooting.md` — **常见问题排查全表**(现象 → 根因 → 排查动作)
 - `references/hixlep-guide.md` — **A5 hixlep 离线生成指南**(hccl_rootinfo/route.conf/ub_endpoint 三步生成,rootinfo 经 console script `mindcluster-tools` 调用)
-- `references/api-deployment-guide.md` — **方式 A API 自动部署详细流程**(token 安全传递/超长 token/IAM 凭据三要素顺序/PROJECT_NAME/project-id 自动查询/workspace 传参/资源池与节点查询/公共池 flavor 查询(§4.4)/8006 服务名占用/8118 资源不足/host_cache/envs/请求体顶层平铺结构/A5 特殊字段/生命周期管理)
 - `references/cli-installation-guide.md` — **KooCLI(hcloud)安装指南**: 下载地址、跨平台安装步骤、AK/SK 配置、常见安装问题
-- `scripts/create_infer_service.py` — 新版推理 API 部署脚本(create/list/show/scale;**不提供 delete/stop 命令**——资源释放由用户决定;`--raw-json` 整体传平铺请求体;**token 禁命令行传参,经 `IAM_TOKEN`/`--token-file`(600)/交互式提供**)
 - `scripts/check_artifacts.py` — **部署产物自检脚本**(步骤 3.4 强制关卡): 可用性硬性 H01~H35 + 性能软性 S01~S04 静态校验,FAIL 禁止上传(清单见 `references/artifact-check.md`)
 - `scripts/upload_code_to_obs.py` — 用 OBS Python SDK(`esdk-obs-python`)上传部署产物到 OBS code 目录(支持 `--code-obs-path` 或 `--model-obs-path` 推导)
 - `scripts/pull_push_image.sh` — Quay.io 拉取 + SWR 推送辅助脚本(`--login` 传登录命令(仅支持 `--password-stdin`,密码经 `SWR_PASSWORD` 环境变量注入)
