@@ -61,7 +61,7 @@ Typical requests:
 - [ ] Establish current facts with read-only tools (`list_supabase_applications`, `show_supabase_application`, `show_supabase_managed_instance`, `show_supabase_auth_config`); never reuse IDs from other sessions or guess IDs from names.
 - [ ] Load the matching playbook from the routing table below. Live values (versions, flavors, availability zones, VPC/subnets, sale status, prices) always come from live discovery — never from a previous region or session.
 - [ ] Present the write plan and wait for confirmation (Safety and Authority Boundaries). Preview with `confirm=false`; commit with `confirm=true` + `plan_id` only after explicit consent.
-- [ ] Track async jobs to a terminal state: `show_operation_job_status` for every `job_id` (creation uses the dedicated `show_supabase_creation_progress`). Poll, do not spam: query once right after submission to catch fast failures, then on each user check-in; `wait_operation_job_complete` bounds a wait (creation-class: interval 10 s, attempts 210 ≈ 35 min).
+- [ ] Track async jobs to a terminal state: `show_operation_job_status` for every `job_id` (creation uses the dedicated `show_supabase_creation_progress`). Poll, do not spam: query once right after submission to catch fast failures, then on each user check-in; `wait_operation_job_complete` bounds a wait — keep each call shorter than the host request timeout (for example interval 5 s × attempts 6 ≈ 30 s) and call again as needed.
 - [ ] Re-check the final cloud state with the matching read tool; verify business availability (login, mail, upload, connectivity) separately and label anything unverified as unverified.
 
 Scenario routing:
@@ -116,7 +116,7 @@ Load the [tool catalog](references/tool-catalog.md) when checking exact tool nam
 | Parameter | Requirement or default | Confirmation |
 |---|---|---|
 | Instance charge mode | Fixed postPaid (`charge_info` = `{"charge_mode":"postPaid"}`); the app is free during public beta — costs come from the managed instance (billed per second, settled hourly) | Show the billing rule before submitting; the fee schedule lives in the creation playbooks |
-| EIP billing method & size | No defaults: `bandwidth` (5–1000) or `traffic` (5–300); fees = bandwidth/traffic charge + idle-IP retention fee | User decides personally after seeing the fee schedule |
+| EIP billing method & size | No defaults: `bandwidth` (1–1000) or `traffic` (1–300); fees = bandwidth/traffic charge + idle-IP retention fee | User decides personally after seeing the fee schedule |
 | Port | Default 5432 (server accepts 2100–9500); this skill uses 5432 or omits it | State the default; honor an explicit user override |
 | `basic_config.time_zone` | Whole-hour `UTC-12:00`–`UTC+12:00` (25 values, no half hours or names) | Recommend `UTC+08:00` |
 | Application / instance flavors | Separate questions; the app-flavor recommendation is the production tier (smallest general-type spec with ≥8 GB RAM, e.g. 2U8G) and 2U4G-class specs are not recommended — test-verification only, unusable for production — which must be disclosed to the user; production workloads must be shown the structured `production` block (spec code + vCPU/RAM, minimum-tier rule, higher tiers allowed from the groups list, honest reporting when null); instance flavors listed by group type, default recommendation = same as the app flavor; disk type shown with its Chinese name and live-compatible group types | User selects from live results after the disclosure |

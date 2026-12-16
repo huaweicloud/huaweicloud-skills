@@ -133,7 +133,7 @@ uvx --from mcp-huaweicloud-rds-supabase-mgr python -m mcp_huaweicloud_rds_supaba
 uvx --from mcp-huaweicloud-rds-supabase-mgr python -m mcp_huaweicloud_rds_supabase_mgr.diagnostics readonly --allow-cloud-read  # 已授权环境的真实只读检查
 ```
 
-`discover` 产出的 `suggested_env` 供勾选后回填注册配置；显式配置的 `HUAWEICLOUD_MCP_RDS_SUPABASE_MGR_ENDPOINT` 优先。探测可达不等于权限与生产验收。
+`discover` 产出的 `suggested_env` 供勾选后回填注册配置；显式配置的 `HUAWEICLOUD_MCP_RDS_SUPABASE_MGR_ENDPOINT` 优先。探测可达不等于权限与生产验收。`check` 的 `cloud_ready` 在 AK/SK 已配置、可选端点与项目 ID 未设置或格式合法时为 true——未设置时由运行时解析（端点按区域推导、项目经 IAM 自动发现）；`readonly --allow-cloud-read` 使用同一门禁。
 
 传输模式：stdio 为默认，本地使用首选。`-t streamable-http` 切远程模式：服务端默认监听 `0.0.0.0:8000`（端点 `/mcp`）——**本地/单机使用必须显式设 `MCP_SERVER_HOST=127.0.0.1`**，对外监听属于显式选择的远程部署场景。**HTTP 模式无内置鉴权**——远程暴露前必须限定可信网络并前置 HTTPS 终结网关与客户端认证；本地使用一律走 stdio。
 
@@ -229,7 +229,7 @@ opencode：顶层键为 `mcp`（服务名直接作键）、`command` 为数组�
 | `MCP_SERVER_HOST` / `MCP_SERVER_PORT` | 可选 | streamable-http 监听地址/端口。服务端默认 `0.0.0.0:8000`（端点 `/mcp`）——本地使用务必显式设 `MCP_SERVER_HOST=127.0.0.1`，对外监听仅限远程部署场景 |
 | `REQUESTS_CA_BUNDLE` / `NO_PROXY` | 可选 | macOS 本地 MITM 代理处置：将华为云域加入代理例外（如 `NO_PROXY=.myhuaweicloud.com`）或指定可信 CA 捆绑文件，避免 `CERTIFICATE_VERIFY_FAILED` |
 
-**本地执行记录（计划存储）**：写操作的两段式计划（预览返回 `plan_id`，十分钟内确认有效）与本地执行记录持久化在 `HUAWEICLOUD_MCP_RDS_SUPABASE_MGR_STATE_FILE` 指向的 SQLite——目录 0700、文件 0600，跨重启保持同一记录；同一意图未完结的执行会被拒绝重发（防重放）。多客户端或容器部署共用服务时，须固定该文件所在卷的路径。
+**本地执行记录（计划存储）**：写操作的两段式计划（预览返回 `plan_id`，十分钟内确认有效）与本地执行记录持久化在 `HUAWEICLOUD_MCP_RDS_SUPABASE_MGR_STATE_FILE` 指向的 SQLite——目录 0700、文件 0600，跨重启保持同一记录；同一意图未完结的执行会被拒绝重发（防重放）。多客户端或容器部署共用服务时，须固定该文件所在卷的路径。同一意图有未完成执行时会被拒绝；错误信息给出既有记录、状态、job 与时间，用 `show_operation_job_status` 查询该 job 至终态后自动解除；无 job 或无法查询时 24 小时后自动解除（`unresolved_timeout`）；已受理（accepted）记录不再长期拦截，过期预览记录自动清理。升级到最新发布版后无需删除或手工清理本地执行记录，也不应通过删除记录或修改参数绕过拦截。
 
 ## 7. 注册后三层验证
 

@@ -8,7 +8,7 @@
 
 | 步骤 | 工具 | 关键参数 | 校验点 |
 |---|---|---|---|
-| 1. 购买 | `create_supabase_eip` | prefer_idle=true、billing_method=<bandwidth/traffic 用户按场景选>、bandwidth_size_mbps=<用户决策：bandwidth 5-1000 计费尺寸 / traffic 5-300 峰值限速> | 空闲优先：列出未绑定 EIP 供用户选定（选定后直接用于绑定、不新建）；无空闲按需新建（**计费方式与大小先问用户并展示收费标准再执行**——bandwidth 带宽费=峰值×时长不限流量[官方示例 6Mbps≈0.565 元/小时]、traffic 流量费按出云 GB[官方示例 0.64 元/GB，单 EIP 峰值上限 300Mbps]，另含 IP 保有费[未绑定时官方示例 0.02 元/小时]；全动态 BGP+独享+自动添加 USAGE_FOR 标签）；时序口径：购买可先于应用（创建等待期内即可购买），绑定须应用就绪后；计费细节与提交保护见下节 |
+| 1. 购买 | `create_supabase_eip` | prefer_idle=true、billing_method=<bandwidth/traffic 用户按场景选>、bandwidth_size_mbps=<用户决策：bandwidth 1-1000 计费尺寸 / traffic 1-300 峰值限速> | 空闲优先：列出未绑定 EIP 供用户选定（选定后直接用于绑定、不新建）；无空闲按需新建（**计费方式与大小先问用户并展示收费标准再执行**——bandwidth 带宽费=峰值×时长不限流量[官方示例 6Mbps≈0.565 元/小时]、traffic 流量费按出云 GB[官方示例 0.64 元/GB，单 EIP 峰值上限 300Mbps]，另含 IP 保有费[未绑定时官方示例 0.02 元/小时]；全动态 BGP+独享+自动添加 USAGE_FOR 标签）；时序口径：购买可先于应用（创建等待期内即可购买），绑定须应用就绪后；计费细节与提交保护见下节 |
 | 2. 绑定 | `bind_supabase_eip` | instance_id、public_ip_id、public_ip | 三重校验全过：in32 结尾应用 ID（in32：RDS Supabase 应用 ID 的固定结尾形态——应用 ID 以字符 `in32` 结尾，用于区别普通实例 ID）且真实存在（应用详情接口核对）、UUID 规范、IPv4 合法；仅未绑定应用的首次绑定，经应用级 public-eip 接口 |
 | 3. 同步 URL | `update_supabase_auth_config` | 请求文件别名只含 api_external_url | 拼装的公网访问地址；预览→确认→查任务→回查 |
 | 4. 探活 | 本地 curl | 访问地址 | 任何状态码都算网络可达；不通查安全组规则与 EIP（放行口径见下） |
@@ -18,9 +18,10 @@
 
 - **按需计费固定**（不支持包周期）、全动态 BGP（`type=5_bgp`）、独享带宽。
 - **计费方式由用户按场景选择（无默认，缺失即拒）**：`bandwidth`（按带宽计费——带宽费=带宽峰值×时长、不限流量，流量大或访问量稳定场景更优；阶梯计费 0-5M 统一单价、超 5M 按 Mbps 计费，官方示例 6Mbps≈0.565 元/小时）/ `traffic`（按流量计费——流量费按出云流量 GB 计、入云不计，带宽仅作峰值限速，流量低或波动大场景更优；官方示例 0.64 元/GB；单 EIP 峰值上限 300Mbps、同账号区域峰值总和 ≤5Gbps）。
-- **带宽大小由用户决策**（bandwidth 5-1000 计费尺寸 / traffic 5-300 峰值限速，无默认，缺失即拒）。两项均须购买前向用户展示收费标准并确认：费用 = 带宽费/流量费 + IP 保有费（未绑定云资源且未释放时收取，官方示例 0.02 元/小时），精确单价以[官网价格详情](https://www.huaweicloud.com/pricing.html?tab=detail#/eip)为准（[计费场景](https://support.huaweicloud.com/price-eip/eip_billing_0005.html) / [收费标准](https://support.huaweicloud.com/price-eip/eip_billing_0007.html)）；自创建起持续计费直至释放。
+- **带宽大小由用户决策**（bandwidth 1-1000 计费尺寸 / traffic 1-300 峰值限速，无默认，缺失即拒）。两项均须购买前向用户展示收费标准并确认：费用 = 带宽费/流量费 + IP 保有费（未绑定云资源且未释放时收取，官方示例 0.02 元/小时），精确单价以[官网价格详情](https://www.huaweicloud.com/pricing.html?tab=detail#/eip)为准（[计费场景](https://support.huaweicloud.com/price-eip/eip_billing_0005.html) / [收费标准](https://support.huaweicloud.com/price-eip/eip_billing_0007.html)）；自创建起持续计费直至释放。
 - 自动添加 USAGE_FOR 标签标记来源与用途，用于在控制台区分流程自动创建的 EIP。
 - 提交响应丢失时工具先按基线差集+参数匹配实查核对：确认已创建直接返回实际结果（`reconciliation.verified`）；实查未发现报 `verified_absent`（可全新预览重试）；多候选报 `ambiguous_candidates`（不自动归属）；实查清单不可读才报 `submission_unknown`；标签写入失败仅降级为 `tag_warning`，不影响创建结果。
+- 同一意图的提交被 `MCP_GUARDRAIL_BLOCKED (Equivalent intent has an unresolved execution)` 拦截时：按错误信息中的 job 用 `show_operation_job_status` 查询至终态后自动解除；无 job 或无法查询时 24 小时后自动解除。不重复提交，不删除本地执行记录，不改 `name` 等参数绕过；解除后先查看空闲 EIP 清单（`prefer_idle` 可复用），避免重复创建产生空闲 EIP 保有费。
 
 ## 绑定与解绑
 

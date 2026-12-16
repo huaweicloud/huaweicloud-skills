@@ -15,12 +15,14 @@
 
 答全后喂给 `plan_supabase_creation_arrangement(manage_type, az_code, ...)`。部署模式是否支持 Ha 不猜：`list_supabase_flavors_with_azs(az_code, mode="Ha")` 成功 → Single/Ha 都可选；被拒 → 该环境仅 Single，如实告知。
 
+**应用名先定**：`discover_supabase_create_basic_options` 返回的 `name.suggested` 只是建议名；用户确认或改名后，再以最终名调用 `discover_supabase_storage(app_name=最终名)`，并把最终名写入请求文件的 `name` 与 `storage_component.bucket_name`。编排基线中的 `name` 与桶名是建议值，以请求文件为准。
+
 ## 操作表
 
 | 步骤 | 工具 | 关键参数 | 校验点 |
 |---|---|---|---|
 | 1. 意图四问 | — | needs_storage/needs_public_access/needs_ssl 三态意图（公网时序三选一映射：提前购/创建后配 → needs_public_access=true，仅内网 → false） | 四问全有明确答复；存储答复必须在创建前拿到 |
-| 2. 编排基线 | `plan_supabase_creation_arrangement` | manage_type=newly_instance、az_code、意图参数 | 三必选模块已固化（应用与实例规格分开单独询问，实例默认推荐与应用同规格）、creation_flow 步骤编号齐全、decision_points 清空或已答复 |
+| 2. 编排基线 | `plan_supabase_creation_arrangement` | manage_type=newly_instance、az_code、意图参数 | 三必选模块已固化（应用与实例规格分开单独询问；实例默认推荐与应用同规格，并按所选 AZ 与部署模式的可售性过滤——同规格不可售时回退为发现推荐或同组可售规格，并在 `flavor_match` 标注 `fallback_reason`）、creation_flow 步骤编号齐全、decision_points 清空或已答复 |
 | 3. 应用要素发现 | `discover_supabase_create_basic_options` | az_code | version 取当前最高（x.y.z 应用版本）；Ha 实时探测结果如实采纳；应用规格按规格类型分组展示全部可售（可选或自定义，**推荐生产档**：通用型、内存 ≥8GB 的最小可售规格，如 2U8G）；**必须向用户告知：推荐为生产档，2U4G 级规格不推荐——仅测试验证场景可用、不能用于生产环境**；展示 `production` 块——具体规格码与 vCPU/内存、最低适配档性质（更大负载可在 groups 清单选更高档）、无生产档时 recommended 为 null 且如实告知（编排路径 `flavor_options.production` 与 discover 路径 `flavor_ref.production` 同构；旧版仅有 `production_hint` 裸码或仅有清单时，按内存 ≥8GB 判定并说明） |
 | 4. 实例要素发现 | `discover_db_instance_for_create` | scenario=newly_instance、mode | 实例规格按 group_type 十大类分组展示全部可售规格，默认推荐与应用同规格；磁盘类型展示中文名与实时兼容规格类型；引擎版本、规格、磁盘类型均为实时推荐值 |
 | 5. 网络选址 | `discover_network_for_create` | scenario=newly_instance | 选定 IP 充足的 VPC/子网（优先 2 个空闲 IP、备选 1 个）并给出双组安全组规格；区域无可用网络时返回默认推荐（VPC `default_vpc` 192.168.0.0/16 + 子网 `default_subnet` 192.168.0.0/24，建在实例所在可用区），按 `default_create` 建网后重跑一次发现取真实 ID；发现工具本身不创建资源 |
@@ -93,7 +95,7 @@
 | 请求文件不安全/别名缺失 | MCP_INVALID_ARGS（区分"别名不存在"与"注册表不可用"） | 补别名或修权限（0600）/路径；禁止用 Shell 代填秘密 |
 | 结构校验不过 | MCP_INVALID_ARGS（指明具体字段） | 按指明字段修正；不删用户要求后静默重试 |
 | 预览超 10 分钟/参数变 | MCP_GUARDRAIL_BLOCKED | 重新预览确认 |
-| 同意图有未完成执行 | MCP_GUARDRAIL_BLOCKED | 查记录核对，不新建计划绕过 |
+| 同一意图有未完成执行 | MCP_GUARDRAIL_BLOCKED（错误信息给出既有记录、状态、job 与时间） | 用 `show_operation_job_status` 查询该 job 至终态后自动解除；无 job 或无法查询时 24 小时后自动解除；不重复提交，不删除本地执行记录，不改参数绕过 |
 | 响应含 order_id（防御性：固定按需后正常不出现；如出现按订单流程处理） | status=order_created，计划记 accepted | 按场景九（orders.md）订单流程处理：核对→授权→支付→按正常节奏查任务；放弃则取消 |
 | 提交中断 | submission_unknown + plan_id | `show_operation_job_status` 查任务、回查资源；禁止重放 |
 | 后端明确拒绝（4xx） | MCP_INVALID_ARGS 等，报错附后端 error_code/error_msg；计划标 failed | 如实转述；修正参数后重新预览再提交（failed 不阻塞重试，与结果不明不同） |
