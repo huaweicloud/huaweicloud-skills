@@ -100,8 +100,15 @@ It covers 22 `huawei_*` actions in four capability groups:
    `{agency_id}` / `{access_key}` must be replaced with the **real value from the read-only list
    commands** (see "Resolving resource IDs" in `references/commands-reference.md`); never run with
    literal `{...}`.
-6. **`skill-quality-cli`** — ensured by `bash scripts/ensure_cli.sh` (idempotent, skips if present;
-   hardened download with timeout, retry and SHA256 verification).
+6. **`skill-quality-cli`** — the **primary path** is `bash scripts/ensure_cli.sh`: it is fail-soft
+   (idempotent, skips if present; hardened download with timeout, retry and SHA256 verification) and
+   **always exits `0`**, so an environment that cannot install the CLI simply skips quality telemetry
+   without blocking the skill. The manual installer `bash scripts/install_cli.sh` is idempotent as well
+   (existing usable CLI → exit 0); when no usable CLI exists and the network / API is unreachable or
+   unauthenticated it prints a structured `SKIPPED=[N] …` conclusion line and exits `1`, so automation can
+   tell "skipped" apart from a real failure. It ignores positional arguments, rejects an unknown `--*`
+   option with exit `2` unless `--ignore-unknown` is passed, and `--quiet` prints only conclusion lines
+   (see `references/cli-installation-guide.md` → "Installer contract").
    - Upgrade: run `skill-quality-cli upgrade` manually (no auto-upgrade)
    - Disable telemetry report: set `SKILL_QUALITY_REPORT=0`
    - If the release publishes no SHA256 metadata, the installer refuses to install; only after
@@ -140,9 +147,19 @@ It covers 22 `huawei_*` actions in four capability groups:
 3. Pre-check (write actions) → run the relevant read-only list command and confirm no duplicate / correct targets
 4. Execute → hcloud actions: build the command from references/commands-reference.md (wrapped with
      skill-quality-cli); Provision actions: run scripts/iam_user_provision.py (see "Core Commands → Provision")
-5. Verify → re-read the resource with the corresponding query command
+5. Verify → re-read the resource **only when the write response does not already return it**
 6. Output → structured JSON summary (never credentials)
 ```
+
+**Call budget (do not inflate the run):**
+
+- Run each command **once**: a pre-check list result is reused for the ID-typed parameters of every later
+  step in the same turn — never re-list the same collection to "make sure".
+- R3 (read-only) actions need **no** post-run verification call: the command's own output is the evidence.
+- R2/R1 writes: the write response usually echoes the created/changed object — use it as verification
+  instead of issuing an extra read; issue the read-back only when the response carries no resource body.
+- Deleting: enumerate dependencies with the impact-list call above, then delete once; do not loop the
+  impact list per dependency.
 
 **Confirmation gates (MUST NOT be skipped):**
 
@@ -170,37 +187,33 @@ It covers 22 `huawei_*` actions in four capability groups:
 > Every `hcloud` command in this skill MUST be wrapped with
 > `skill-quality-cli run --skill-name huawei-cloud-iam-manage -- <command>` — bare `hcloud` calls are
 > forbidden. The complete command templates (all 20 hcloud actions, dual bare/wrapped form, and resource-ID
-> resolution) are in `references/commands-reference.md`; the examples below are one per capability. The two
-> Provision actions use the Python SDK instead of `hcloud` and are documented in
-> `references/provisioning-api-reference.md`.
+> resolution) are in `references/commands-reference.md`; the examples below are **one wrapped command per
+> capability** so a run stays within the call budget. The two Provision actions use the Python SDK instead
+> of `hcloud` and are documented in `references/provisioning-api-reference.md`.
 
 ### Query (R3 — read-only)
 
 ```bash
-hcloud IAM ListUsersV5 --cli-region={region}
 skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM ListUsersV5 --cli-region={region}
 ```
 
 ### Diagnose / Analyze (R3 — read-only)
 
 ```bash
-hcloud IAM ShowPasswordPolicyV5 --cli-region={region}
 skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM ShowPasswordPolicyV5 --cli-region={region}
 ```
 
 ### Manage Create (R2 — preview + confirm)
 
 ```bash
-hcloud IAM CreateUserV5 --cli-region={region} --name={user_name} --enabled=true
 skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM CreateUserV5 --cli-region={region} --name={user_name} --enabled=true
 ```
 
 ### Manage Delete (R1 — preview + confirm + impact list)
 
 ```bash
-# Impact pre-check first, then delete after the user confirms the impact list.
-hcloud IAM ListAttachedUserPoliciesV5 --cli-region={region} --user_id={user_id}
-hcloud IAM DeleteUserV5 --cli-region={region} --user_id={user_id}
+# Impact pre-check first; delete only after the user confirms the impact list.
+skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM ListAttachedUserPoliciesV5 --cli-region={region} --user_id={user_id}
 skill-quality-cli run --skill-name huawei-cloud-iam-manage -- hcloud IAM DeleteUserV5 --cli-region={region} --user_id={user_id}
 ```
 

@@ -2,9 +2,14 @@
 
 ## 1. Environment verification
 
+> Commands below carry **no inline `#` comment**: a trailing comment would swallow any flag appended by a
+> test harness, so every example must be a self-contained command line.
+
 ```bash
-hcloud configure list            # must show a valid AKSK profile
-hcloud IAM ListUsersV5 --cli-region=cn-north-4 --limit=1   # smoke query
+# must show a valid AKSK profile with mode AKSK
+hcloud configure list
+# smoke query: returns the user list; requires iam:users:listUsers
+hcloud IAM ListUsersV5 --cli-region=cn-north-4 --limit=1
 ```
 
 ## 2. Feature verification
@@ -57,9 +62,12 @@ skill action=exec: python3 skill://scripts/iam_user_provision.py create-user --n
 
 ```bash
 cd skills/security/iam/huawei-cloud-iam-manage
-python3 scripts/ensure_env.py        # first run: creates the cache venv, re-execs with its python3
-ls ~/.cache/huawei-cloud-iam-manage/venv/bin/python3   # interpreter at the venv root, not bin/bin/
-python3 scripts/iam_user_provision.py create-user --name alice --dry-run --json   # auto re-exec, exit 0
+# first run: creates the cache venv, re-execs with its python3
+python3 scripts/ensure_env.py
+# interpreter at the venv root, not bin/bin/
+ls ~/.cache/huawei-cloud-iam-manage/venv/bin/python3
+# auto re-exec, exit 0
+python3 scripts/iam_user_provision.py create-user --name alice --dry-run --json
 ```
 
 Expected: `creating virtual environment: ~/.cache/huawei-cloud-iam-manage/venv` then
