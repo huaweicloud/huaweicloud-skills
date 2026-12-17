@@ -1,172 +1,161 @@
 #!/usr/bin/env bash
 # -*- coding: utf-8 -*-
 #
-# Environment check script - validate hcloud CLI and auth configuration
+# Environment check - validate the hcloud CLI, credentials and API reachability
 #
-# Features:
-#   1. Check hcloud CLI is installed and version >= 7.2.2
-#   2. Check auth configuration (supports HW_*, HUAWEI_CLOUD_*, hcloud configure)
-#   3. Verify network connectivity and API reachability
+# Checks:
+#   1. Python 3
+#   2. hcloud CLI installed and version >= 7.2.2
+#   3. Credentials configured (hcloud configure init) — availability only, no credential is printed
+#   4. CES / SMN API reachability with the configured credentials
 #
 # Usage:
 #   ./scripts/check_env.sh
 #
+# Exit codes: 0 all checks passed / 1 a required check failed / 2 usage error
 
 set -e
 
+# ============================================================================
+# Shared helpers: region default, hcloud error surfacing, argument validation
+# ============================================================================
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/_env_compat.sh"
+# ============================================================================
+
+SCRIPT_NAME="$(basename "$0")"
 SKILL_DIR="$(dirname "$SCRIPT_DIR")"
 
-# Parse --help
-if [[ "$1" == "--help" || "$1" == "-h" ]]; then
-    echo "Usage: $0 [options]"
+usage() {
+    echo "Usage: $SCRIPT_NAME"
     echo ""
-    echo "check_env.sh - Validate hcloud CLI and auth configuration for huawei-cloud-ecs-alert"
+    echo "check_env.sh - validate the hcloud CLI, credentials and API access"
     echo ""
     echo "Options:"
     echo "  --help, -h  Show this help message"
     echo ""
-    echo "This script checks:"
-    echo "  1. Python environment"
-    echo "  2. hcloud CLI installation and version"
-    echo "  3. Auth configuration (hcloud configure)"
-    echo "  4. API connectivity (CES and SMN)"
-    echo ""
-    echo "Example:"
-    echo "  $0"
-    exit 0
-fi
+    echo "Checks performed:"
+    echo "  1. Python 3"
+    echo "  2. hcloud CLI installed, version >= 7.2.2"
+    echo "  3. Credentials configured through 'hcloud configure init'"
+    echo "  4. CES and SMN API reachability"
+}
 
-# Color output
+_normalize_args "$@"
+set -- "${_NORMALIZED_ARGS[@]}"
+
+while [ $# -gt 0 ]; do
+    case $1 in
+        --help|-h)
+            usage
+            exit 0
+            ;;
+        *)
+            reject_unknown "$1"
+            ;;
+    esac
+done
+
 RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
-NC='\033[0m' # No Color
+NC='\033[0m'
 
-print_step() {
-    echo -e "${BLUE}>>> $1${NC}"
-}
-
-print_success() {
-    echo -e "${GREEN}[OK] $1${NC}"
-}
-
-print_warning() {
-    echo -e "${YELLOW}[WARN]  $1${NC}"
-}
-
-print_error() {
-    echo -e "${RED}[FAIL] $1${NC}"
-}
+print_step()    { printf "${BLUE}>>> %s${NC}\n" "$1"; }
+print_success() { printf "${GREEN}[OK] %s${NC}\n" "$1"; }
+print_warning() { printf "${YELLOW}[WARN] %s${NC}\n" "$1"; }
+print_error()   { printf "${RED}[FAIL] %s${NC}\n" "$1"; }
 
 echo "=========================================="
 echo "huawei-cloud-ecs-alert Environment Check"
 echo "=========================================="
 echo ""
 
-# Step 1: Check Python environment
-print_step "Step 1/4: Check Python environment"
-if command -v python3 &> /dev/null; then
-    PYTHON_VERSION=$(python3 --version 2>&1 | awk '{print $2}')
-    print_success "Python installed: $PYTHON_VERSION"
+EXIT_CODE=0
+
+# Step 1: Python
+print_step "Step 1/4: Check the Python environment"
+if command -v python3 >/dev/null 2>&1; then
+    print_success "Python installed: $(python3 --version 2>&1 | awk '{print $2}')"
 else
-    print_error "Python3 not installed"
-    echo "Please install Python 3.6+ and retry"
+    print_error "python3 not installed"
+    echo "Install Python 3.8+ and retry."
     exit 1
 fi
 echo ""
 
-# Step 2: Check hcloud CLI
-print_step "Step 2/4: Check hcloud CLI"
-if command -v hcloud &> /dev/null; then
-    HCLOUD_VERSION=$(hcloud version 2>&1 | grep -oP '\d+\.\d+\.\d+' | head -1)
+# Step 2: hcloud CLI
+print_step "Step 2/4: Check the hcloud CLI"
+if command -v hcloud >/dev/null 2>&1; then
+    HCLOUD_VERSION=$(hcloud version 2>&1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)
+    REQUIRED_VERSION="7.2.2"
     if [ -n "$HCLOUD_VERSION" ]; then
-        # Version comparison
-        REQUIRED_VERSION="7.2.2"
-        if [ "$(printf '%s\n' "$REQUIRED_VERSION" "$HCLOUD_VERSION" | sort -V | head -n1)" = "$REQUIRED_VERSION" ]; then
+        if [ "$(printf '%s\n%s\n' "$REQUIRED_VERSION" "$HCLOUD_VERSION" | sort -V | head -n1)" = "$REQUIRED_VERSION" ]; then
             print_success "hcloud CLI installed: $HCLOUD_VERSION (>= $REQUIRED_VERSION)"
         else
-            print_warning "hcloud CLI version too low: $HCLOUD_VERSION (requires >= $REQUIRED_VERSION)"
-            echo "Suggest upgrade: re-run hcloud_install.sh (updates in place)"
-            exit 1
+            print_error "hcloud CLI too old: $HCLOUD_VERSION (requires >= $REQUIRED_VERSION)"
+            echo "Upgrade: re-run the official install script (references/cli-installation-guide.md)."
+            EXIT_CODE=1
         fi
     else
-        print_warning "hcloud version detection failed, trying to continue..."
+        print_warning "could not parse the hcloud version output"
     fi
 else
     print_error "hcloud CLI not installed"
-    echo "Please install Huawei Cloud CLI (KooCLI) >= 7.2.2"
-    echo "Install: curl -o hcloud_install.sh https://cn-north-4-hdn-koocli.obs.cn-north-4.myhuaweicloud.com/cli/latest/hcloud_install.sh && bash hcloud_install.sh"
+    echo "Install KooCLI >= 7.2.2 — see references/cli-installation-guide.md."
     exit 1
 fi
 echo ""
 
-# Step 3: Check auth configuration
-print_step "Step 3/4: Check auth configuration"
-
-# Detect auth source
-# CRITICAL FIX: hcloud CLI authenticates ONLY via ~/.hcloud/config.json (from 'hcloud configure')
-# or --cli-access-key/--cli-secret-key per-call args. It IGNORES HW_*/HUAWEI_CLOUD_* AK/SK env vars.
-# The only reliable auth source to check is 'hcloud configure list'.
-CRED_SOURCE=""
-if hcloud configure list &> /dev/null; then
-    CRED_SOURCE="hcloud configure"
-    print_success "hcloud configure detected"
+# Step 3: credentials (availability only — config.py never prints credential values)
+print_step "Step 3/4: Check the credential configuration"
+if CRED_STATUS=$(python3 "$SCRIPT_DIR/config.py" --check 2>/dev/null); then
+    print_success "hcloud configuration detected (credentials stored in ~/.hcloud/config.json)"
 else
-    print_error "No valid auth detected"
+    print_error "no usable hcloud configuration"
     echo ""
-    echo "Please configure authentication with:"
-    echo "  hcloud configure"
-    echo "See SKILL.md for detailed setup instructions."
+    echo "Configure it once with:"
+    echo "  hcloud configure init"
     echo ""
+    echo "$CRED_STATUS" | sed 's/^/  /'
     exit 1
 fi
 
-# Check region configuration (env vars set the --cli-region default only, NOT authentication)
-if [ -n "$HW_REGION_NAME" ]; then
-    REGION="$HW_REGION_NAME"
-elif [ -n "$HUAWEI_CLOUD_REGION" ]; then
-    REGION="$HUAWEI_CLOUD_REGION"
-else
-    # Get from hcloud configure
-    REGION=$(hcloud configure list 2>/dev/null | grep "\"region\"" | cut -d'"' -f4 | tr -d ' ' || echo "cn-north-4")
-fi
-
-print_success "Region: $REGION"
+REGION="${HUAWEI_CLOUD_REGION:-cn-north-4}"
+print_success "Region: $REGION (override with --cli-region on individual commands)"
 echo ""
 
-# Step 4: Verify API connectivity
-print_step "Step 4/4: Verify API connectivity"
-
-# CRITICAL FIX: hcloud CLI ignores AK/SK env vars. Authentication comes from ~/.hcloud/config.json
-# (configured via 'hcloud configure'), so no env export is needed here — just run the queries.
-
-# Test CES API connectivity
-if hcloud CES ListAlarms --cli-region="$REGION" --limit=1 &> /dev/null; then
-    print_success "CES API connection normal"
+# Step 4: API reachability
+print_step "Step 4/4: Check API reachability"
+if ! CES_RESULT=$(hcloud_run "CES ListAlarms" hcloud CES ListAlarms --cli-region="$REGION" --limit=1); then
+    print_warning "CES API check failed (network or permission issue)"
+    echo "  Continuing with the remaining checks..."
+    EXIT_CODE=1
 else
-    print_warning "CES API connection test failed (may be permission or network issue)"
-    echo "Continuing with other checks..."
+    print_success "CES API reachable"
 fi
 
-# Test SMN API connectivity
-if hcloud SMN ListTopics --cli-region="$REGION" &> /dev/null; then
-    print_success "SMN API connection normal"
+if ! SMN_RESULT=$(hcloud_run "SMN ListTopics" hcloud SMN ListTopics --cli-region="$REGION" --limit=1); then
+    print_warning "SMN API check failed (network or permission issue)"
+    EXIT_CODE=1
 else
-    print_warning "SMN API connection test failed (may be permission or network issue)"
+    print_success "SMN API reachable"
 fi
 
 echo ""
 echo "=========================================="
-echo "[OK] Environment check complete"
+if [ "$EXIT_CODE" -eq 0 ]; then
+    echo "[OK] Environment check complete"
+else
+    echo "[WARN] Environment check finished with failures"
+fi
 echo "=========================================="
-echo ""
-echo "Auth source: $CRED_SOURCE"
-echo "Region: $REGION"
 echo ""
 echo "Next steps:"
 echo "  - Create alert rules: ./scripts/create_alert_rules.sh --template web --ecs-ids <ecs-id>"
-echo "  - List ECS: ./scripts/list_ecs.sh"
-echo "  - List alarms: ./scripts/list_alarms.sh"
+echo "  - List ECS:           ./scripts/list_ecs.sh"
+echo "  - List alarms:        ./scripts/list_alarms.sh"
 echo ""
+
+exit "$EXIT_CODE"

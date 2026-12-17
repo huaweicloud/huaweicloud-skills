@@ -99,11 +99,12 @@ Successfully created alarm rules:
 ### Method 2: CLI Query
 
 ```bash
-hcloud CES ListMetrics --cli-region=cn-north-4 --namespace=SYS.ECS | grep -i mem
+# Agent-collected metrics live in AGT.ECS; memory metrics appear in the output once the Agent reports
+hcloud CES ListMetrics --cli-region=cn-north-4 --namespace=AGT.ECS
 ```
 
-- Has output: Agent is installed
-- No output: Agent needs to be installed
+- `mem_usedPercent` present in the output: Agent is installed and reporting
+- No `mem_*` metric: the Agent needs to be installed (or has not reported yet)
 
 ---
 
@@ -112,6 +113,9 @@ hcloud CES ListMetrics --cli-region=cn-north-4 --namespace=SYS.ECS | grep -i mem
 - [Huawei Cloud Host Monitoring - Install Agent](https://support.huaweicloud.com/usermanual-ces/ces_01_0001.html)
 - [CES Metrics Reference](https://support.huaweicloud.com/api-ces/ces_03_0003.html)
 - [Agent Plugin Download](https://console.huaweicloud.com/ces/?region=cn-north-4#/ces/agentDownload)
+- [Related APIs](related-apis.md)
+- [Troubleshooting](troubleshooting.md)
+- [Acceptance Criteria](acceptance-criteria.md)
 
 ---
 
@@ -120,6 +124,3 @@ hcloud CES ListMetrics --cli-region=cn-north-4 --namespace=SYS.ECS | grep -i mem
 1. Install Agent plugin first (takes 5 minutes)
 2. Wait 10 minutes for Agent to report data
 3. Re-run the command to create memory alarm
-
-**Created**: 2026-05-30  
-**Skill Version**: huawei-cloud-ecs-alert v1.0.0

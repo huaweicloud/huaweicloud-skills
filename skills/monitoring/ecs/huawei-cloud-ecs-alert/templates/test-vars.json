@@ -1,0 +1,38 @@
+{
+  "region": "cn-north-4",
+  "notes": "Read-only KooCLI syntax/live checks for huawei-cloud-ecs-alert. No create/update/delete case is listed here: write operations are gated by user confirmation and are covered by references/verification-method.md.",
+  "test_cases": [
+    {
+      "id": "TC-01",
+      "name": "ECS instance list (read-only)",
+      "type": "query",
+      "executor": "cli",
+      "command": "hcloud ECS ListServersDetails --cli-region={region} --limit=1",
+      "expected": "JSON response with a servers array; exit code 0"
+    },
+    {
+      "id": "TC-02",
+      "name": "CES alarm rule list v2 (read-only)",
+      "type": "query",
+      "executor": "cli",
+      "command": "hcloud CES ListAlarmRules --cli-region={region} --limit=1",
+      "expected": "JSON response with an alarms array; exit code 0"
+    },
+    {
+      "id": "TC-03",
+      "name": "CES alarm list v1 (read-only)",
+      "type": "query",
+      "executor": "cli",
+      "command": "hcloud CES ListAlarms --cli-region={region} --limit=1",
+      "expected": "JSON response with a metric_alarms array; exit code 0"
+    },
+    {
+      "id": "TC-04",
+      "name": "SMN topic list (read-only)",
+      "type": "query",
+      "executor": "cli",
+      "command": "hcloud SMN ListTopics --cli-region={region} --limit=1",
+      "expected": "JSON response with a topics array; exit code 0"
+    }
+  ]
+}

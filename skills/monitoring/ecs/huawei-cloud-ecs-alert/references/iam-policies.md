@@ -51,14 +51,15 @@ To use this skill, the following IAM policies must be granted:
 
 ### Via CLI
 
-IAM policy binding is best done via the Huawei Cloud Console (recommended) or the IAM API directly:
+IAM policy binding is best done via the Huawei Cloud Console (recommended) or the IAM API directly.
+hcloud parameter names use underscores (`--user_id`, `--policy_id`):
 
 ```bash
 # List available policies
 hcloud IAM ListPoliciesV5 --cli-region=cn-north-4
 
-# Alternative: use the IAM APIs to attach policies
-hcloud IAM AttachUserPolicyV5 --user-id=<user-id> --policy-id=<policy-id> --cli-region=cn-north-4
+# Alternative: attach a policy to a user through the IAM API
+hcloud IAM AttachUserPolicyV5 --user_id=<user-id> --policy_id=<policy-id> --cli-region=cn-north-4
 ```
 
 > **Note**: IAM policy management via CLI requires IAM-specific permissions and may vary by hcloud version. For most users, the Huawei Cloud Console is the recommended method.

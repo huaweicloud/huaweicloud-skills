@@ -2,19 +2,23 @@
 
 ## Prerequisites
 
-- Python 3.6+
-- pip3 (Python package manager)
-- Internet connection
+- Linux / macOS (Windows via WSL or the official Windows installer)
+- `curl`, `bash`
+- Internet access to the official KooCLI download host
 
 ## Installation Steps
 
 ### Step 1: Install KooCLI
 
+KooCLI (`hcloud`) has **no official pip package** — the PyPI `hcloud` project is an unrelated library.
+Install it with the official script:
+
 ```bash
-pip3 install --break-system-packages huaweicloudsdkcore huaweicloudsdkces huaweicloudsdksmn
+curl -o hcloud_install.sh https://cn-north-4-hdn-koocli.obs.cn-north-4.myhuaweicloud.com/cli/latest/hcloud_install.sh
+bash hcloud_install.sh
 ```
 
-### Step 2: Verify Installation
+### Step 2: Verify the Installation
 
 ```bash
 hcloud version
@@ -23,74 +27,78 @@ hcloud version
 Expected output:
 
 ```
-KooCLI Version 7.2.2 Copyright(C) 2020-2026 www.huaweicloud.com
+Current KooCLI version: 7.3.12
 ```
+
+Any version >= 7.2.2 works with this skill. Re-running the install script upgrades in place.
 
 ### Step 3: Configure Credentials
 
-Run the interactive configuration:
-
 ```bash
-hcloud configure
+hcloud configure init
 ```
 
 Follow the prompts:
 
 1. **Profile Name**: `default` (press Enter)
-2. **AK (Access Key ID)**: Enter your AK
-3. **SK (Secret Access Key)**: Enter your SK
+2. **AK (Access Key ID)**: enter your AK
+3. **SK (Secret Access Key)**: enter your SK
 4. **Region**: `cn-north-4` (or your preferred region)
-5. **Project ID**: Auto-detected or enter manually
+5. **Project ID**: auto-detected or entered manually
 
-### Step 4: Verify Configuration
+Credentials are encrypted into `~/.hcloud/config.json`. This is the **only** credential source hcloud
+reads — do not pass `--cli-access-key` / `--cli-secret-key` on command lines, and do not export AK/SK
+environment variables (they are silently ignored).
+
+### Step 4: Verify the Configuration
 
 ```bash
 hcloud configure list
 ```
 
-Expected output should show your configuration with masked AK/SK.
+The output shows the profile, region and project id with masked AK/SK.
 
 ## Troubleshooting
 
 ### Issue 1: `hcloud: command not found`
 
-**Solution**: Ensure KooCLI is installed and in your PATH:
+**Solution**: check whether the install script put the binary on your PATH:
 
 ```bash
 which hcloud
 ```
 
-If not found, reinstall:
-
-```bash
-pip3 install --break-system-packages huaweicloudsdkcore
-```
+If it is missing, re-run the installation script from Step 1 (it is idempotent).
 
 ### Issue 2: 403 Forbidden
 
-**Solution**: Check IAM permissions. Ensure your account has:
+**Solution**: check the IAM permissions — the user needs:
 
 - `CES FullAccess`
 - `SMN FullAccess`
-- `ECS FullAccess`
+- `ECS ReadOnlyAccess`
 
 ### Issue 3: Invalid AK/SK
 
 **Solution**:
 
-1. Log in to Huawei Cloud Console
+1. Log in to the Huawei Cloud console
 2. Go to "My Credentials" → "Access Keys"
-3. Verify AK/SK or create new ones
+3. Verify the AK/SK pair, or create a new one
+4. Re-run `hcloud configure init` with the valid pair
 
 ## Security Best Practices
 
 - ✅ **Never** hardcode AK/SK in scripts or configuration files
-- ✅ Use `hcloud configure` to store credentials securely (encrypted)
-- ✅ Use environment variables for temporary credentials
+- ✅ Use `hcloud configure init` — credentials are encrypted at rest
+- ✅ Rotate AK/SK in IAM when a machine is decommissioned
+- ❌ **Do not** pass AK/SK on a command line (shell history, process list)
+- ❌ **Do not** export AK/SK environment variables — hcloud ignores them
 - ❌ **Do not** share AK/SK in chat, emails, or code repositories
 
 ## Related Documents
 
 - [IAM Policies](iam-policies.md)
-- [SMN Subscription Guide](smn-subscription-guide.md)
+- [Common Commands](common-commands.md)
 - [Troubleshooting](troubleshooting.md)
+- [SMN Subscription Guide](smn-subscription-guide.md)

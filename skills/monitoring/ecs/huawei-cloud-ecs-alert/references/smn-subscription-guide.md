@@ -6,22 +6,27 @@ This guide explains how to create email/SMS subscriptions for SMN (Simple Messag
 
 ## Method 1: Using Skill Script (Recommended)
 
-The skill provides an automated script that uses your hcloud CLI configuration - **no need to manually enter AK/SK**.
+The skill provides an automated script that uses the credentials stored by `hcloud configure init` — **no AK/SK
+on the command line, no manual credential entry**.
 
 ### Usage
 
 ```bash
-cd /mnt/d/huaweicloud-skills/skills/monitoring/ecs/huawei-cloud-ecs-alert
+# run from the skill directory
+cd skills/monitoring/ecs/huawei-cloud-ecs-alert
 
-./scripts/create_email_subscription.sh
+./scripts/create_email_subscription.sh --email user@example.com --topic-urn urn:smn:cn-north-4:xxx:ECS_ALARM_NOTIFY
 ```
+
+Without `--email` the script prompts for the address interactively; in a non-interactive shell it exits
+non-zero with the usage block instead of waiting for input.
 
 ### What It Does
 
-1. ✅ Checks hcloud CLI configuration
-2. ✅ Creates email subscription to `<your-email@example.com>`
-3. ✅ Uses the SMN topic (configured in script or via environment variable)
-4. ✅ Returns subscription URN for verification
+1. ✅ Checks the hcloud CLI configuration (`hcloud configure list`)
+2. ✅ Creates an email subscription for the given address
+3. ✅ Uses the SMN topic from `--topic-urn` (the script default is a placeholder — always pass the real URN)
+4. ✅ Returns the subscription URN for verification
 
 ### Expected Output
 
@@ -75,7 +80,7 @@ If you prefer GUI operations:
    - Region: **Beijing 4 (cn-north-4)**
 
 3. **Find the Topic**
-   - Locate: `ECS_ALARM_NOTIFY_TEST`
+   - Locate: `ECS_ALARM_NOTIFY`
 
 4. **Create Subscription**
    - Click **Subscribe** button
@@ -101,7 +106,7 @@ Expected output:
 
 ```
 ========== Topic List ==========
-✓ ECS_ALARM_NOTIFY_TEST
+✓ ECS_ALARM_NOTIFY
 
 ========== Subscription List ==========
   email  -> user@example.com
@@ -153,3 +158,5 @@ Query complete
 - [CLI Installation Guide](cli-installation-guide.md)
 - [IAM Policies](iam-policies.md)
 - [Troubleshooting](troubleshooting.md)
+- [Common Commands](common-commands.md)
+- [Related APIs](related-apis.md)
