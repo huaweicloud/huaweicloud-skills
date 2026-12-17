@@ -1,0 +1,5 @@
+{
+  "OH1:scripts/attach_preflight.py:75": "false positive: subprocess.run(cmd, capture_output=True, text=True) only captures the KooCLI JSON response; cmd is an argument list built from a fixed service/operation plus --key=value pairs, shell=True is never used anywhere in this skill (refreshed 2026-11-24)",
+  "OH1:scripts/attach_topology.py:46": "false positive: subprocess.run(cmd, capture_output=True, text=True) only captures the KooCLI JSON response; cmd is an argument list, shell=True is never used, so no shell metacharacter interpolation can occur (refreshed 2026-11-24)",
+  "TM1:scripts/ensure_cli.sh:97": "false positive: the 2>/dev/null suppression belongs to the cleanup of the skill-quality-cli PATH shim this script created itself (_target = $_dir/skill-quality-cli, written three lines above and removed only when chmod fails); it never touches user or system files (refreshed 2026-11-24)"
+}

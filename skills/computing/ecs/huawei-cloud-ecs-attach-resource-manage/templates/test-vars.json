@@ -1,0 +1,79 @@
+{
+  "skill_name": "huawei-cloud-ecs-attach-resource-manage",
+  "region": "cn-north-4",
+  "notes": "Syntax-only cases: every case runs hcloud --help, which validates that the operation and its parameters exist without touching any cloud resource. Data-plane verification belongs to the QA stage.",
+  "test_cases": [
+    {
+      "id": "TC-01",
+      "name": "查询实例详情 - 命令与参数存在性",
+      "command": "hcloud ECS ShowServer --cli-region={region} --help",
+      "expected": "帮助正常输出，server_id 为必填参数",
+      "type": "syntax",
+      "executor": "cli"
+    },
+    {
+      "id": "TC-02",
+      "name": "查询挂载点（含 bootIndex）- 命令与参数存在性",
+      "command": "hcloud ECS ListServerBlockDevices --cli-region={region} --help",
+      "expected": "帮助正常输出，server_id 为必填参数",
+      "type": "syntax",
+      "executor": "cli"
+    },
+    {
+      "id": "TC-03",
+      "name": "查询网卡列表 - 命令与参数存在性",
+      "command": "hcloud ECS ListServerInterfaces --cli-region={region} --help",
+      "expected": "帮助正常输出，server_id 为必填参数",
+      "type": "syntax",
+      "executor": "cli"
+    },
+    {
+      "id": "TC-04",
+      "name": "挂载云硬盘 - 命令与参数存在性",
+      "command": "hcloud ECS AttachServerVolume --cli-region={region} --help",
+      "expected": "帮助正常输出，server_id / volumeAttachment.volumeId 存在",
+      "type": "syntax",
+      "executor": "cli"
+    },
+    {
+      "id": "TC-05",
+      "name": "卸载云硬盘 - 命令与参数存在性",
+      "command": "hcloud ECS DetachServerVolume --cli-region={region} --help",
+      "expected": "帮助正常输出，server_id / volume_id / delete_flag 存在",
+      "type": "syntax",
+      "executor": "cli"
+    },
+    {
+      "id": "TC-06",
+      "name": "扩容云硬盘 - 命令与参数存在性",
+      "command": "hcloud EVS ResizeVolume --cli-region={region} --help",
+      "expected": "帮助正常输出，volume_id / os-extend.new_size 存在",
+      "type": "syntax",
+      "executor": "cli"
+    },
+    {
+      "id": "TC-07",
+      "name": "创建快照 - 命令与参数存在性",
+      "command": "hcloud EVS CreateSnapshot --cli-region={region} --help",
+      "expected": "帮助正常输出，snapshot.volume_id / snapshot.name 存在",
+      "type": "syntax",
+      "executor": "cli"
+    },
+    {
+      "id": "TC-08",
+      "name": "查询端口（安全组） - 命令与参数存在性",
+      "command": "hcloud VPC ShowPort/v3 --cli-region={region} --help",
+      "expected": "帮助正常输出，port_id 为必填参数",
+      "type": "syntax",
+      "executor": "cli"
+    },
+    {
+      "id": "TC-09",
+      "name": "查询弹性公网 IP - 命令与参数存在性",
+      "command": "hcloud EIP ListPublicips/v3 --cli-region={region} --help",
+      "expected": "帮助正常输出，支持 id.1 过滤参数",
+      "type": "syntax",
+      "executor": "cli"
+    }
+  ]
+}
