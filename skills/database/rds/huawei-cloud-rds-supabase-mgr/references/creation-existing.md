@@ -14,7 +14,7 @@
 | 4. 写请求文件 | 本地操作 | manage_type=existed_instance、existing_instance{instance_id, database_name="root", database_pwd} | database_name 固定 root 不能改；root 密码只入文件（存量密码不受创建密码规则约束） |
 | 5. 预览 | `create_supabase_link_exist_instance` | request_ref、public_access_cidr、confirm=false | 脱敏参数与应用组方案交用户核对 |
 | 6. 确认提交 | 同上 | confirm=true + plan_id | 自动建应用组（8443 入方向三选一+5432 出方向指向实例子网 CIDR）；实例自身安全组不动 |
-| 7. 跟踪 | `show_supabase_creation_progress` | application_id、application_job_id | 无实例任务；约 20-30 分钟 |
+| 7. 跟踪 | `show_supabase_creation_progress` | application_id、application_job_id | 无实例任务；约 20-30 分钟；返回 `scenario` 固定为 `existed_instance`（与 manage_type 一致） |
 | 8. 回查 | `show_supabase_application` | application_id | managed_instance 指向所选实例 |
 
 ## 补充契约

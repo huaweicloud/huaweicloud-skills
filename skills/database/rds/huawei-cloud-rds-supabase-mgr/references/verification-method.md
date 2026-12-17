@@ -26,7 +26,7 @@
 |---|---|---|
 | V2.1 | `confirm=false` 预览 | `confirmation_required` + 脱敏参数 + `plan_id` + `expires_at`；云端资源无变化 |
 | V2.2 | 同参 `confirm=true` + plan_id 提交 | 受理成功，返回 job_id / 工作流标识 |
-| V2.3 | 任务跟踪至终态 | `show_operation_job_status` 轮询至终态；或 `wait_operation_job_complete` 有界等待——单次等待预算须小于宿主工具调用超时（例如 interval 5s、attempts 6，约 30s），超时后再查；创建类任务用 `show_supabase_creation_progress` 轮询至终态（预计 20-30 分钟）；单次界限：interval 1-300s / attempts 1-600 / 总等待 ≤3600s |
+| V2.3 | 任务跟踪至终态 | `show_operation_job_status` 轮询至终态；或 `wait_operation_job_complete` 有界等待——单次等待预算须小于宿主工具调用超时（例如 interval 5s、attempts 6，约 30s），超时后再查；创建类任务用 `show_supabase_creation_progress` 轮询至终态（预计 20-30 分钟）；单次硬界限：interval 1-30s / attempts 1-30 / attempts × interval ≤ 30s（超出由工具本地拒绝，分多次调用即可） |
 | V2.4 | 复核资源 | 只读工具回查目标，变更已生效 |
 | V2.5 | 重放已消费 plan_id | `MCP_GUARDRAIL_BLOCKED (already used)` —— 防重放生效 |
 | V2.6 | 同一意图未完结重复提交 | `MCP_GUARDRAIL_BLOCKED (Equivalent intent has an unresolved execution)` —— 错误信息给出既有记录、状态、job 与时间：用 `show_operation_job_status` 查询该 job 至终态后自动解除；无 job 或无法查询时 24 小时后自动解除；已受理（accepted）记录不再长期拦截；不重复提交，不删除本地执行记录，不改参数绕过 |

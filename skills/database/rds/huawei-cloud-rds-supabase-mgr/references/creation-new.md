@@ -29,7 +29,7 @@
 | 6. 写请求文件 | 本地操作 | 见"创建请求体" | 秘密全部入文件；预览前过"预览前逐项核对清单" |
 | 7. 预览 | `create_supabase_with_new_instance` | request_ref、public_access_cidr、confirm=false | 脱敏参数、双组安全组方案、obs_plan 交用户核对；plan_id 记录在案 |
 | 8. 确认提交 | `create_supabase_with_new_instance` | 同参数 confirm=true + plan_id | 10 分钟内、参数未变；提交时自动创建应用组 `supabase-app-sg` 与数据库组 `supabase-db-sg` 两个专用安全组（应用组 8443 入方向 + 5432 出方向指向子网 CIDR，数据库组 5432 入方向指向子网 CIDR）、启用存储时确保 OBS 桶存在（已有复用、缺失新建、全局重名自动追加短 uuid），全部回填注入后一次提交 |
-| 9. 跟踪 | `show_supabase_creation_progress` | application_id、application_job_id、instance_id、instance_job_id | 实例先就绪、应用任务才开始；约 20-30 分钟；提前购 EIP 分支在本步等待期内执行场景四步骤 1（购买），应用就绪（步骤 10 确认）后立即绑定并同步 `api_external_url` |
+| 9. 跟踪 | `show_supabase_creation_progress` | application_id、application_job_id、instance_id、instance_job_id | 实例先就绪、应用任务才开始；约 20-30 分钟；返回 `scenario` 固定为 `newly_instance`（与 manage_type 一致）；提前购 EIP 分支在本步等待期内执行场景四步骤 1（购买），应用就绪（步骤 10 确认）后立即绑定并同步 `api_external_url` |
 | 10. 回查 | `show_supabase_application` | application_id | 状态 normal、无进行中操作、托管实例正常 |
 | 11. 后续 | 场景四/五/六/七（public-access.md / obs-storage.md / auth-login.md / access-info-keys.md） | — | 公网、登录、交付按需执行 |
 
