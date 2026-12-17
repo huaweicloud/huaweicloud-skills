@@ -11,13 +11,22 @@ Huawei Cloud KooCLI (hcloud) is the official Huawei Cloud command-line tool that
 
 ## Quick Installation (All Platforms)
 
-### One-click Installation
-```bash
-# Download and run official installation script (interactive)
-curl -sSL https://cn-north-4-hdn-koocli.obs.cn-north-4.myhuaweicloud.com/cli/latest/hcloud_install.sh -o ./hcloud_install.sh && bash ./hcloud_install.sh
+### Official Installer
 
-# Non-interactive installation (skip confirmation)
-curl -sSL https://cn-north-4-hdn-koocli.obs.cn-north-4.myhuaweicloud.com/cli/latest/hcloud_install.sh -o ./hcloud_install.sh && bash ./hcloud_install.sh -y
+The official KooCLI installer is published on the KooCLI download page
+(https://support.huaweicloud.com/qs-hcli/hcli_02_002.html). Fetch it and run it as two separate steps so
+the script can be reviewed before it executes — never pipe a remote script straight into a shell.
+
+```bash
+# 1) Fetch the installer (nothing is executed by this step)
+curl -LO https://cn-north-4-hdn-koocli.obs.cn-north-4.myhuaweicloud.com/cli/latest/hcloud_install.sh
+
+# 2) Review it, then run it explicitly
+less hcloud_install.sh
+bash ./hcloud_install.sh
+
+# Non-interactive run, once the review above is done (accepts the installer defaults)
+bash ./hcloud_install.sh -y
 ```
 
 ### Verify Installation
@@ -95,17 +104,16 @@ hcloud version
 
 #### Using Official Image
 ```bash
-# Pull and run
-docker run --rm -it swr.cn-north-4.myhuaweicloud.com/huawei-cloud/koocli:latest version
+# Pull and run (--rm=true removes the container on exit)
+docker run --rm=true -it swr.cn-north-4.myhuaweicloud.com/huawei-cloud/koocli:latest version
 ```
 
 #### Custom Image
 ```dockerfile
-FROM ubuntu:latest
-RUN apt-get update -y && apt-get install curl -y
-RUN curl -sSL https://cn-north-4-hdn-koocli.obs.cn-north-4.myhuaweicloud.com/cli/latest/hcloud_install.sh -o ./hcloud_install.sh && bash ./hcloud_install.sh -y
+FROM swr.cn-north-4.myhuaweicloud.com/huawei-cloud/koocli:latest
 WORKDIR /workspace
-ENTRYPOINT ["/usr/local/bin/hcloud"]
+# The official image already ships hcloud; no remote install script is executed in this build.
+ENTRYPOINT ["hcloud"]
 ```
 
 Build and use:
@@ -121,7 +129,7 @@ docker run --rm -it hcloudcli version
 
 ### Auto-completion Configuration
 ```bash
-# Enable auto-completion
+# Enable auto-completion (idempotent: re-running only rewrites the completion block, no duplicates)
 hcloud auto-complete on
 
 # Reload shell configuration
@@ -130,21 +138,24 @@ hcloud auto-complete on
 ```
 
 ### Multi-environment Configuration
+
+`hcloud configure init` only creates the `default` profile and accepts no profile argument. Additional
+profiles are added with `hcloud configure set`; it takes the region and, when needed, the credential
+flags (`--cli-access-key` / `--cli-secret-key`) — supply those through your secret-injection wrapper,
+never as typed literals on the command line.
+
 ```bash
-# Create development environment configuration
-hcloud configure init --cli-profile dev
+# Add a named profile (one per environment, e.g. dev / test / prod)
+hcloud configure set --cli-profile=<profile-name> --cli-region=<region-id>
 
-# Create test environment configuration
-hcloud configure init --cli-profile test
-
-# Create production environment configuration
-hcloud configure init --cli-profile prod
-
-# View all configurations
+# View all configurations (secrets masked)
 hcloud configure list
 
-# Use specific configuration
-hcloud ECS NovaListServers --cli-profile=dev --cli-region=cn-north-4
+# Run a command against a non-default profile
+hcloud ECS NovaListServers --cli-profile=<profile-name> --cli-region=cn-north-4
+
+# Or omit the profile to use the default one
+hcloud ECS NovaListServers --cli-region=cn-north-4
 ```
 
 ## Troubleshooting
@@ -153,11 +164,11 @@ hcloud ECS NovaListServers --cli-profile=dev --cli-region=cn-north-4
 
 #### Insufficient Permissions
 ```bash
-# Linux/macOS: Use sudo
+# Linux/macOS: run the installer with the privileges needed to write /usr/local/bin
 sudo bash ./hcloud_install.sh
 
-# Or install to user directory
-curl -sSL https://cn-north-4-hdn-koocli.obs.cn-north-4.myhuaweicloud.com/cli/latest/hcloud_install.sh -o ./hcloud_install.sh && bash ./hcloud_install.sh -d ~/.local/bin
+# Or install into a user-owned directory (no elevated privileges needed)
+bash ./hcloud_install.sh -d ~/.local/bin
 ```
 
 #### Command Not Found
@@ -198,32 +209,33 @@ export https_proxy=http://proxy:port
 
 ### Update KooCLI
 ```bash
-# Interactive update
+# Built-in updater (recommended)
 hcloud update
 
-# Or reinstall latest version
-curl -sSL https://cn-north-4-hdn-koocli.obs.cn-north-4.myhuaweicloud.com/cli/latest/hcloud_install.sh -o ./hcloud_install.sh && bash ./hcloud_install.sh -y
+# Or download the latest release archive for your platform and replace the binary
+# (see "Installation Methods for Each Platform" above)
 ```
 
 ### Uninstall KooCLI
-```bash
-# Linux/macOS manual uninstallation:
-sudo rm -f /usr/local/bin/hcloud
-sudo rm -rf /usr/local/hcloud/
-rm -rf ~/.hcloud/
 
-# Windows manual uninstallation:
-# 1. Delete hcloud.exe file
-# 2. Remove relevant directory from PATH
-# 3. Delete C:\Users\{username}\.hcloud\ directory
-```
+Linux/macOS: delete the `hcloud` binary from the directory you installed it to (e.g. `/usr/local/bin`),
+then delete the shared data directory `~/.hcloud/`.
+
+Windows: delete `hcloud.exe`, remove its directory from `PATH`, and delete the shared data directory
+`%USERPROFILE%\.hcloud\` — `%USERPROFILE%` resolves to the current user's home directory, so the same
+instruction works on any machine.
 
 ### Clean Cache
-```bash
-# Clean KooCLI cache
-rm -rf ~/.hcloud/cache/
 
-# Clean downloaded files
+Clear only the cache directory — never its parent `~/.hcloud/`, which also holds your configuration and
+credential profiles.
+
+```bash
+# Resolve the cache directory first, then delete its contents
+CACHE_DIR="$HOME/.hcloud/cache"
+find "$CACHE_DIR" -mindepth 1 -delete
+
+# Downloaded installer artifacts are re-downloadable, so they can be deleted as well
 rm -f hcloud_install.sh huaweicloud-cli-*.tar.gz huaweicloud-cli-*.zip
 ```
 

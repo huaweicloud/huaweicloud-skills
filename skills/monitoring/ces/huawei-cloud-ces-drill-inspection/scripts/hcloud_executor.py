@@ -17,7 +17,9 @@ def run_hcloud(args: list[str], region: str | None = None, timeout: int = 60, hc
     """
     cmd = [hcloud_cmd]
     if region:
-        cmd += [f"--region={region}"]
+        # KooCLI takes the region through its global `--cli-region` flag. Dropping the `cli-`
+        # prefix makes the flag unknown, which fails every query with an unknown-parameter error.
+        cmd += [f"--cli-region={region}"]
     cmd += args
     cmd_str = " ".join(cmd)
     logger.debug("hcloud exec: %s", cmd_str)

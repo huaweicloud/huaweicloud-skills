@@ -7,7 +7,7 @@ description: >-
   graph, status overview table, metric detail cards, Chart.js line charts). Applicable after AZ power-off,
   network injection, primary/standby switchover and other fault drills. Read-only queries only, no cloud
   resource modifications.
-  Triggers: drill inspection, steady-state inspection, steady-state metrics, post-drill inspection,
+  Triggers include: drill inspection, steady-state inspection, steady-state metrics, post-drill inspection,
   AZ power-off drill, availability zone outage, ECS/RDS/Redis status check, CES metric collection,
   hcloud inspection.
 ---
@@ -59,6 +59,52 @@ python inspect_cli.py init-config --output my_config.json
 
 Reports are output to `templates/` by default, keeping only the latest 10 copies.
 
+## Core Commands
+
+```bash
+cd scripts/
+
+# Connectivity check: hcloud availability + first target region's ECS API
+python inspect_cli.py smoke ../references/input.json
+
+# Full inspection: status collection → steady-state judgment → metrics → HTML report
+python inspect_cli.py inspect ../references/input.json
+
+# Write a config template
+python inspect_cli.py init-config --output my_config.json
+```
+
+Exit codes: `0` success · `1` config missing/invalid · `2` connectivity failed (hcloud unavailable or
+region unreachable) · `3` nothing collected (0 instances, no report written) · `4` unexpected runtime
+error. A non-zero exit always prints a matching `[E-CONFIG]` / `[E-CONNECT]` / `[E-COLLECT]` /
+`[E-RUNTIME]` classification.
+
+## Parameter Confirmation
+
+| Parameter | Required | Description |
+|-----------|----------|-------------|
+| `inspect <config>` | Yes | Config path (`references/input.json`); collects status + metrics and writes the report |
+| `inspect -o/--output <dir>` | No | Report output directory, default `templates/` |
+| `smoke <config>` | Yes | Config path; checks hcloud availability and the first target region's ECS API reachability |
+| `init-config -o/--output <path>` | No | Config template output path, default `config.json` |
+
+## KooCLI Command Format Standard
+
+Every CLI call this skill issues — from `status_collector.py` / `metric_collector.py` (via
+`hcloud_executor.run_hcloud`) and every sample command in `references/` — follows the KooCLI form:
+
+```
+hcloud <Service> <Operation> --cli-region=<region-id> [--param=value ...]
+```
+
+- **Service** is the KooCLI service name (uppercase, e.g. `ECS`, `RDS`, `CES`, `DCS`); **Operation** is
+  PascalCase (`ListServersDetails`, `ListInstances`, `ListMetrics`, `ShowMetricData`).
+- The region is the **global `--cli-region=<region-id>`** flag. There is no bare `region` flag; the
+  `cli-` prefix is part of the name.
+- Request parameters use `--name=value` (no space), list items are indexed (`--dim.0=key,value`,
+  `--metrics.1.metric_name=cpu_util`).
+- Output is machine-readable: `--cli-output=json` is appended by `run_hcloud_json`.
+
 ## Core Workflow/Process
 
 ### Step 1: Load and Validate Configuration
@@ -83,9 +129,9 @@ Collect instance status across all target services and regions in parallel via h
 
 ```bash
 # status_collector.py queries instance status via hcloud for 19 cloud services in parallel
-hcloud ECS ListServersDetails --region=<region-id>
-hcloud RDS ListInstances --region=<region-id>
-hcloud DCS ListInstances --region=<region-id>
+hcloud ECS ListServersDetails --cli-region=<region-id>
+hcloud RDS ListInstances --cli-region=<region-id>
+hcloud DCS ListInstances --cli-region=<region-id>
 ```
 
 ### Step 4: Steady-State Judgment (Status)
@@ -98,7 +144,7 @@ For instances marked ✅ in Step 3, collect CES monitoring metrics across all dr
 
 ```bash
 # metric_collector.py queries CES metrics via hcloud in parallel
-hcloud CES ShowMetricData --region=<region-id> --namespace=<ns> --metric_name=<metric> --dim.0=<dim> --period=60 --filter=average --from=<ts> --to=<ts>
+hcloud CES ShowMetricData --cli-region=<region-id> --namespace=<ns> --metric_name=<metric> --dim.0=<dim> --period=60 --filter=average --from=<ts> --to=<ts>
 ```
 
 ### Step 6: Steady-State Judgment (Metrics)
@@ -261,6 +307,19 @@ Judgment hierarchy: instance-level (✅/⚠️/❌) → service-level → global
 5. **Per-instance metric details**: one card per instance, per-metric ✅/❌
 6. **Monitoring line charts**: Chart.js time-series (inline, offline-capable), with min/max/avg stats
 7. **Inspection conclusion**: anomaly count + affected services + recommendation
+
+## Reference Documents
+
+| Document | Content |
+|------|------|
+| `references/input.json` | Drill config template — the only file the user edits (drill phases, inspection phase, targets) |
+| `references/metrics-reference.md` | Supported services (19) and metric display names / namespaces |
+| `references/metrics.json` | Metric metadata consumed by the collector (namespace, metric_name, dimensions, unit) |
+| `references/acceptance-criteria.md` | Acceptance criteria for functional, output, integration and QA checks |
+| `references/verification-method.md` | Verification runbook: prerequisites, connectivity, status/metric queries, full run |
+| `references/iam-policies.md` | Minimum read-only IAM policy and credential-handling guidance |
+| `references/cli-installation-guide.md` | hcloud (KooCLI) installation, configuration, auto-completion and Docker usage |
+| `templates/README.md` | Output directory for generated HTML reports |
 
 ## Module Reference
 

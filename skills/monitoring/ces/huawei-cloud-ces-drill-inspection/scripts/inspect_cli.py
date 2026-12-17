@@ -32,6 +32,14 @@ logger = logging.getLogger("inspect")
 # Default report output dir (under skill root templates/)
 DEFAULT_OUTPUT_DIR = os.path.join(os.path.dirname(__file__), "..", "templates")
 
+# Exit codes. Failures carry a readable classification so callers (scripts, CI, the smoke test) can
+# tell a config problem from a connectivity problem from an empty inspection.
+EXIT_OK = 0
+EXIT_CONFIG = 1       # [E-CONFIG]  config file missing / invalid / window unresolvable
+EXIT_CONNECT = 2      # [E-CONNECT] hcloud unavailable or region API unreachable
+EXIT_COLLECT = 3      # [E-COLLECT] inspection collected 0 instances -> nothing to inspect
+EXIT_RUNTIME = 4      # [E-RUNTIME] unexpected error while running the inspection
+
 
 def cmd_inspect(args):
     """Full inspection: status collection → steady-state judgment → metric collection → report generation."""
@@ -41,13 +49,13 @@ def cmd_inspect(args):
     try:
         config = load_config(args.config)
     except FileNotFoundError as e:
-        print(f"❌ 配置文件未找到: {e}")
+        print(f"❌ [E-CONFIG] 配置文件未找到: {e}")
         print(f"   请检查文件路径，或运行 `python inspect_cli.py init-config --output my_config.json` 生成标准模板")
-        sys.exit(1)
+        return EXIT_CONFIG
     except ValueError as e:
-        print(f"❌ 配置校验失败: {e}")
+        print(f"❌ [E-CONFIG] 配置校验失败: {e}")
         print(f"   请检查配置文件内容，参考 `references/metrics-reference.md` 获取合法的服务名和指标名")
-        sys.exit(1)
+        return EXIT_CONFIG
 
     rt = get_runtime(config)
 
@@ -55,8 +63,8 @@ def cmd_inspect(args):
     try:
         start_w, end_w, duration = resolve_inspection_window(config)
     except ValueError as e:
-        print(f"❌ 巡检时间窗口解析失败: {e}")
-        sys.exit(1)
+        print(f"❌ [E-CONFIG] 巡检时间窗口解析失败: {e}")
+        return EXIT_CONFIG
 
     logger.info("Inspection window: %s ~ %s (%d min)", start_w, end_w, duration)
 
@@ -66,12 +74,15 @@ def cmd_inspect(args):
     total_instances = sum(len(v) for v in instances_by_service.values())
     logger.info("Total instances: %d", total_instances)
 
-    # Problem 2: warn if no instances collected (possible config error)
-    collection_warnings = []
+    # Problem 2: 0 instances is a failed inspection, not a successful empty report
     if total_instances == 0:
-        collection_warnings.append(
-            f"未采集到任何实例 (0 instances)。请检查区域 '{', '.join(config.get('regions', []))}' 是否正确、AK/SK 是否有权限"
-        )
+        regions = ", ".join(config.get("regions", [])) or "<none configured>"
+        print(f"❌ [E-COLLECT] 未采集到任何实例 (0 instances)")
+        print(f"   区域: {regions}；请检查区域是否正确、AK/SK 是否有效、IAM 是否具备各服务的 list 权限")
+        print("   未生成报告：没有实例可巡检，请修正配置后重跑")
+        return EXIT_COLLECT
+
+    collection_warnings = []
 
     # 2. Steady-state judgment (status)
     logger.info("=== Step 2: Steady-state judgment ===")
@@ -128,7 +139,7 @@ def cmd_inspect(args):
     if collection_warnings:
         print(f"   ⚠️ 警告: {'; '.join(collection_warnings)}，请检查配置后重跑")
 
-    return filepath
+    return EXIT_OK
 
 
 def cmd_smoke(args):
@@ -137,13 +148,13 @@ def cmd_smoke(args):
     try:
         config = load_config(args.config)
     except FileNotFoundError as e:
-        print(f"❌ 配置文件未找到: {e}")
+        print(f"❌ [E-CONFIG] 配置文件未找到: {e}")
         print(f"   请检查文件路径，或运行 `python inspect_cli.py init-config --output my_config.json` 生成标准模板")
-        sys.exit(1)
+        return EXIT_CONFIG
     except ValueError as e:
-        print(f"❌ 配置校验失败: {e}")
+        print(f"❌ [E-CONFIG] 配置校验失败: {e}")
         print(f"   请检查配置文件内容，参考 `references/metrics-reference.md` 获取合法的服务名和指标名")
-        sys.exit(1)
+        return EXIT_CONFIG
 
     rt = get_runtime(config)
     hcloud_cmd = rt["hcloud_cmd"]
@@ -151,8 +162,8 @@ def cmd_smoke(args):
 
     print("🔍 hcloud connectivity check...")
     if not check_hcloud(hcloud_cmd):
-        print(f"❌ {hcloud_cmd} not installed or unavailable")
-        return False
+        print(f"❌ [E-CONNECT] {hcloud_cmd} not installed or unavailable")
+        return EXIT_CONNECT
 
     regions = config.get("regions", [])
     print(f"✅ {hcloud_cmd} available")
@@ -187,17 +198,18 @@ def cmd_smoke(args):
             print(f"\n✅ Region {regions[0]} ECS API reachable (instances: {count})")
 
     if failed_regions:
-        print(f"\n❌ Connectivity check failed: 以下区域不可达 {failed_regions}")
-        return False
+        print(f"\n❌ [E-CONNECT] Connectivity check failed: 以下区域不可达 {failed_regions}")
+        return EXIT_CONNECT
 
     print("\n✅ Connectivity check passed")
-    return True
+    return EXIT_OK
 
 
 def cmd_init_config(args):
     """Initialize config template."""
     init_config(args.output)
     print(f"✅ Config template generated: {args.output}")
+    return EXIT_OK
 
 
 def main():
@@ -217,15 +229,28 @@ def main():
     p_init.add_argument("-o", "--output", help="Output path", default="config.json")
 
     args = parser.parse_args()
-    if args.command == "inspect":
-        cmd_inspect(args)
-    elif args.command == "smoke":
-        cmd_smoke(args)
-    elif args.command == "init-config":
-        cmd_init_config(args)
-    else:
+    handler = {
+        "inspect": cmd_inspect,
+        "smoke": cmd_smoke,
+        "init-config": cmd_init_config,
+    }.get(args.command)
+    if handler is None:
         parser.print_help()
-        sys.exit(1)
+        sys.exit(EXIT_CONFIG)
+
+    try:
+        rc = handler(args)
+    except SystemExit:
+        raise
+    except KeyboardInterrupt:
+        print("❌ [E-RUNTIME] 巡检被中断", file=sys.stderr)
+        sys.exit(EXIT_RUNTIME)
+    except Exception as e:  # keep the CLI exit contract even on unexpected errors
+        logger.exception("unexpected error")
+        print(f"❌ [E-RUNTIME] 巡检执行异常: {type(e).__name__}: {e}", file=sys.stderr)
+        sys.exit(EXIT_RUNTIME)
+
+    sys.exit(rc)
 
 
 if __name__ == "__main__":

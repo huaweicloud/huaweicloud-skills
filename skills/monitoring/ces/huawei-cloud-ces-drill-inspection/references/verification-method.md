@@ -72,6 +72,13 @@ python inspect_cli.py smoke ../references/input.json
 
 ### 4. Instance Status Collection Verification
 
+> The commands in this section (and in §5) read `$HUAWEICLOUD_REGION`. Declare it once in the same
+> shell before running them; the value must match the `region` of the active hcloud profile:
+
+```bash
+export HUAWEICLOUD_REGION=<region-id>   # e.g. cn-north-4
+```
+
 ```bash
 # Test 7: Verify ECS instance listing via hcloud
 hcloud ECS NovaListServers --cli-region=$HUAWEICLOUD_REGION --limit=50

@@ -1,0 +1,41 @@
+{
+  "description": "CLI smoke cases for huawei-cloud-ces-drill-inspection. Run with: bash test-cli-commands.sh -s <skill-path> -e cli",
+  "notes": "Every case is a read-only list query capped with --limit=1: no resource is created, modified or deleted. 只读查询，无云资源写操作。The region is substituted from the {region} placeholder (default cn-north-4) and passed through the global --cli-region flag, which is the form the skill's executor uses.",
+  "defaults": {
+    "region": "cn-north-4"
+  },
+  "test_cases": [
+    {
+      "id": "TC-01",
+      "name": "ECS instance listing (region via --cli-region)",
+      "type": "syntax",
+      "executor": "cli",
+      "command": "hcloud ECS ListServersDetails --cli-region={region} --limit=1",
+      "expected": "JSON object with servers[]; exit code 0"
+    },
+    {
+      "id": "TC-02",
+      "name": "RDS instance listing",
+      "type": "syntax",
+      "executor": "cli",
+      "command": "hcloud RDS ListInstances --cli-region={region} --limit=1",
+      "expected": "JSON object with instances[]; exit code 0"
+    },
+    {
+      "id": "TC-03",
+      "name": "DCS (Redis) instance listing",
+      "type": "syntax",
+      "executor": "cli",
+      "command": "hcloud DCS ListInstances --cli-region={region} --limit=1",
+      "expected": "JSON object with instances[]; exit code 0"
+    },
+    {
+      "id": "TC-04",
+      "name": "CES metric catalog for the ECS namespace",
+      "type": "syntax",
+      "executor": "cli",
+      "command": "hcloud CES ListMetrics --cli-region={region} --namespace=SYS.ECS --limit=1",
+      "expected": "JSON object with metrics[]; exit code 0"
+    }
+  ]
+}

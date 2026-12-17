@@ -258,49 +258,77 @@ hcloud configure init
 # - Output format: json (recommended)
 ```
 
-### Method 2: Environment Variables
+### Method 2: CSV Import / Secret-Manager Injection
+
+> The key pair is **never** written into this document, a repository file, or a shell history. The
+> commands below only show where a value comes from and how it is handed to the CLI at run time.
+
+The access key CSV downloaded from IAM (**IAM > Users > Security Credentials > Access Keys**) is the
+only canonical source of the key pair. Two supported ways to get it into the CLI:
+
+- **CSV import** — keep the CSV outside the repository (e.g. `~/.hcloud/incoming/`), run
+  `hcloud configure init`, paste the two fields at the interactive prompt, then delete the CSV.
+- **Secret-manager injection** — export the variables inside the process that runs the inspection,
+  with values resolved at run time (Vault / CSMS / CI secret store). The variable names are:
+
+  | Variable | Source of the value |
+  |----------|---------------------|
+  | `HUAWEICLOUD_ACCESS_KEY_ID` | access key ID from the IAM CSV |
+  | `HUAWEICLOUD_SECRET_ACCESS_KEY` | secret key from the IAM CSV / secret manager |
+  | `HUAWEICLOUD_REGION` | target region, e.g. `cn-north-4` |
+  | `HUAWEICLOUD_PROJECT_ID` | optional project ID |
+
+  Wrapper example (the secret never reaches the command line, a file, or the shell history):
+
+  ```bash
+  # Your secret-manager wrapper exports both key variables for this process only
+  # (Vault/CSMS lookup, CI secret store, or an interactive `read -rs` prompt).
+  export HUAWEICLOUD_REGION=<region-id>
+  ```
+
+### Method 3: Config File (managed by the CLI)
+
+`hcloud configure init` maintains `~/.hcloud/credentials` itself; do not hand-edit it and never commit
+it — the credential fields hold live secrets. The fields the CLI manages:
+
+| Field | Meaning |
+|-------|---------|
+| `access_key_id` | access key ID from the IAM CSV |
+| `secret_access_key` | secret key from the IAM CSV (written by the CLI, never copied here) |
+| `region` | default region |
+| `project_id` | optional project ID |
+| `output` | `json` (recommended) |
+
+To inspect configured profile names (secrets are masked):
 
 ```bash
-export HUAWEICLOUD_ACCESS_KEY_ID="your-access-key-id"
-export HUAWEICLOUD_SECRET_ACCESS_KEY="your-secret-access-key"
-export HUAWEICLOUD_REGION="your-region"
-export HUAWEICLOUD_PROJECT_ID="your-project-id"
-```
-
-### Method 3: Config File
-
-Edit `~/.hcloud/credentials`:
-
-```ini
-[default]
-access_key_id = your-access-key-id
-secret_access_key = your-secret-access-key
-region = your-region
-project_id = your-project-id
-output = json
+hcloud configure list
 ```
 
 ## Testing Permissions
+
+> Declare the region once in the shell before running the tests below:
+> `export HUAWEICLOUD_REGION=<region-id>` — the commands then run as written.
 
 ### Test ECS Access
 
 ```bash
 # List ECS instances (requires ecs:cloudServers:list)
-hcloud ECS NovaListServers --cli-region <region-id>
+hcloud ECS NovaListServers --cli-region=<region-id>
 ```
 
 ### Test RDS Access
 
 ```bash
 # List RDS instances (requires rds:instances:list)
-hcloud RDS ListInstances --cli-region <region-id>
+hcloud RDS ListInstances --cli-region=<region-id>
 ```
 
 ### Test CES Access
 
 ```bash
 # List available metrics (requires ces:metrics:list)
-hcloud CES ListMetrics --namespace "SYS.ECS" --cli-region <region-id>
+hcloud CES ListMetrics --namespace "SYS.ECS" --cli-region=<region-id>
 
 # Get metric data (requires ces:metricData:get)
 hcloud CES BatchListMetricData \
@@ -312,7 +340,7 @@ hcloud CES BatchListMetricData \
   --to=$(date +%s)000 \
   --period=300 \
   --filter="average" \
-  --cli-region <region-id>
+  --cli-region=<region-id>
 ```
 
 ## Troubleshooting Permission Issues
@@ -323,8 +351,8 @@ hcloud CES BatchListMetricData \
 # Check current credentials
 hcloud configure list
 
-# Test basic access
-hcloud IAM ShowUser
+# Test basic access (ShowUser requires both a region and --user_id)
+hcloud IAM ShowUser --cli-region=<region-id> --user_id=<user-id>
 ```
 
 ### 2. "Insufficient Permissions"
