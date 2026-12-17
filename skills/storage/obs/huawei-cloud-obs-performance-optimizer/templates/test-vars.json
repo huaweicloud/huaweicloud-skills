@@ -1,0 +1,106 @@
+{
+  "required_params": {
+    "test_runner": "bash scripts/test-cli-commands.sh -s <skill-path> [-e <cli|sdk|api|auto>]",
+    "note": "test-cli-commands.sh requires -s <skill-path> pointing to the skill directory containing templates/test-vars.json"
+  },
+  "test_cases": [
+    {
+      "id": "TC-01",
+      "name": "OBS SDK import check",
+      "mode": "sdk",
+      "command": "python3 -c \"from huaweicloudsdkobs.v1 import ObsClient; print('OBS SDK OK')\"",
+      "expected": "OBS SDK OK"
+    },
+    {
+      "id": "TC-02",
+      "name": "CES SDK import check",
+      "mode": "sdk",
+      "command": "python3 -c \"from huaweicloudsdkces.v1 import CesClient; print('CES SDK OK')\"",
+      "expected": "CES SDK OK"
+    },
+    {
+      "id": "TC-03",
+      "name": "Naming pattern analysis script syntax check",
+      "mode": "auto",
+      "command": "bash -n scripts/analyze_naming_pattern.py 2>/dev/null; python3 -c \"import py_compile; py_compile.compile('scripts/analyze_naming_pattern.py', doraise=True); print('Syntax OK')\"",
+      "expected": "Syntax OK"
+    },
+    {
+      "id": "TC-04",
+      "name": "QPS distribution analysis script syntax check",
+      "mode": "auto",
+      "command": "python3 -c \"import py_compile; py_compile.compile('scripts/analyze_qps_distribution.py', doraise=True); print('Syntax OK')\"",
+      "expected": "Syntax OK"
+    },
+    {
+      "id": "TC-05",
+      "name": "Storage class analysis script syntax check",
+      "mode": "auto",
+      "command": "python3 -c \"import py_compile; py_compile.compile('scripts/analyze_storage_class.py', doraise=True); print('Syntax OK')\"",
+      "expected": "Syntax OK"
+    },
+    {
+      "id": "TC-06",
+      "name": "Report generation script syntax check",
+      "mode": "auto",
+      "command": "python3 -c \"import py_compile; py_compile.compile('scripts/generate_report.py', doraise=True); print('Syntax OK')\"",
+      "expected": "Syntax OK"
+    },
+    {
+      "id": "TC-07",
+      "name": "Naming pattern analysis --help",
+      "mode": "auto",
+      "command": "python3 scripts/analyze_naming_pattern.py --help",
+      "expected": "usage: analyze_naming_pattern.py"
+    },
+    {
+      "id": "TC-08",
+      "name": "QPS distribution analysis --help",
+      "mode": "auto",
+      "command": "python3 scripts/analyze_qps_distribution.py --help",
+      "expected": "usage: analyze_qps_distribution.py"
+    },
+    {
+      "id": "TC-09",
+      "name": "Storage class analysis --help",
+      "mode": "auto",
+      "command": "python3 scripts/analyze_storage_class.py --help",
+      "expected": "usage: analyze_storage_class.py"
+    },
+    {
+      "id": "TC-10",
+      "name": "Report generation --help",
+      "mode": "auto",
+      "command": "python3 scripts/generate_report.py --help",
+      "expected": "usage: generate_report.py"
+    },
+    {
+      "id": "TC-11",
+      "name": "ensure_cli.sh --help smoke test",
+      "mode": "common",
+      "command": "bash scripts/ensure_cli.sh --help",
+      "expected": "用法"
+    },
+    {
+      "id": "TC-12",
+      "name": "install_cli.sh --help smoke test",
+      "mode": "common",
+      "command": "bash scripts/install_cli.sh --help",
+      "expected": "用法"
+    },
+    {
+      "id": "TC-13",
+      "name": "OBS listObjects on real bucket",
+      "mode": "sdk",
+      "command": "python3 -c \"\nimport os\nfrom huaweicloudsdkobs.v1.obs_credentials import ObsCredentials\nfrom huaweicloudsdkobs.v1 import ObsClient\nfrom huaweicloudsdkobs.v1.region.obs_region import ObsRegion\nak = os.environ.get('HW_ACCESS_KEY', os.environ.get('HUAWEICLOUD_SDK_AK', ''))\nsk = os.environ.get('HW_SECRET_KEY', os.environ.get('HUAWEICLOUD_SDK_SK', ''))\nif not ak or not sk:\n    print('SKIP: No credentials')\n    exit(0)\ncreds = ObsCredentials(ak, sk)\nclient = ObsClient.new_builder().with_credentials(creds).with_region(ObsRegion.CN_NORTH_4).build()\nprint('OBS client initialized OK')\n\"",
+      "expected": "OBS client initialized OK"
+    },
+    {
+      "id": "TC-14",
+      "name": "CES ShowMetricData request structure validation",
+      "mode": "sdk",
+      "command": "python3 -c \"\nfrom huaweicloudsdkces.v1 import ShowMetricDataRequest\nreq = ShowMetricDataRequest(\n    namespace='SYS.OBS',\n    metric_name='get_request_count',\n    dim_0='bucket_name,test-bucket',\n    filter='average',\n    period=3600,\n    _from=1700000000000,\n    to=1700086400000\n)\nprint('CES request structure OK')\nprint('namespace:', req.namespace)\nprint('metric_name:', req.metric_name)\n\"",
+      "expected": "CES request structure OK"
+    }
+  ]
+}

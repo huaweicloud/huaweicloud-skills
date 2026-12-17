@@ -1,0 +1,13 @@
+# skillspector exemptions for huawei-cloud-obs-performance-optimizer
+# Reviewed by QA in PR #1078 round 5 (comment id 203426224).
+# All three hits are fixed-variable-name credential reads, which is the
+# required pattern for this skill; none of them harvest arbitrary env vars.
+
+# SKILL.md documentation example: reads the documented credential variables
+# (HW_ACCESS_KEY / HW_SECRET_KEY) with fixed names. Not env harvesting.
+E2:SKILL.md:232
+E2:SKILL.md:233
+
+# templates/test-vars.json TC-13: SDK smoke test reads fixed credential
+# variables and SKIPs cleanly when absent. Not env harvesting.
+E2:templates/test-vars.json:95

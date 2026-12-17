@@ -1,0 +1,408 @@
+{
+  "total": 80,
+  "passed": 78,
+  "failed": 2,
+  "pass_rate": 97.5,
+  "results": [
+    {
+      "test": "is_timestamp('20260101') [YYYYMMDD]",
+      "status": "PASS",
+      "detail": "expected=True, got=True"
+    },
+    {
+      "test": "is_timestamp('2026010112') [YYYYMMDDHH]",
+      "status": "PASS",
+      "detail": "expected=True, got=True"
+    },
+    {
+      "test": "is_timestamp('202601011230') [YYYYMMDDHHmm]",
+      "status": "PASS",
+      "detail": "expected=True, got=True"
+    },
+    {
+      "test": "is_timestamp('20260101123045') [YYYYMMDDHHmmss]",
+      "status": "PASS",
+      "detail": "expected=True, got=True"
+    },
+    {
+      "test": "is_timestamp('2026-01-01') [YYYY-MM-DD]",
+      "status": "PASS",
+      "detail": "expected=True, got=True"
+    },
+    {
+      "test": "is_timestamp('2026010') [7-digit]",
+      "status": "PASS",
+      "detail": "expected=False, got=False"
+    },
+    {
+      "test": "is_timestamp('2026-1-1') [single digit]",
+      "status": "PASS",
+      "detail": "expected=False, got=False"
+    },
+    {
+      "test": "is_timestamp('abcdef') [non-numeric]",
+      "status": "PASS",
+      "detail": "expected=False, got=False"
+    },
+    {
+      "test": "monotonic(increasing 14)",
+      "status": "PASS",
+      "detail": "got=True"
+    },
+    {
+      "test": "monotonic(random 20)",
+      "status": "PASS",
+      "detail": "got=False"
+    },
+    {
+      "test": "monotonic(short 5)",
+      "status": "PASS",
+      "detail": "len<10->False"
+    },
+    {
+      "test": "entropy(single item x100)",
+      "status": "PASS",
+      "detail": "got=0.0000"
+    },
+    {
+      "test": "entropy(50/50 split)",
+      "status": "PASS",
+      "detail": "got=1.0000"
+    },
+    {
+      "test": "entropy(4-way equal)",
+      "status": "PASS",
+      "detail": "got=2.0000"
+    },
+    {
+      "test": "entropy(empty)",
+      "status": "PASS",
+      "detail": "empty->0"
+    },
+    {
+      "test": "entropy(sequential ts)",
+      "status": "PASS",
+      "detail": "got=0.0000"
+    },
+    {
+      "test": "entropy(random hex)",
+      "status": "PASS",
+      "detail": "got=6.6439"
+    },
+    {
+      "test": "hash_prefix(\"logs/20260101-01.log\")",
+      "status": "PASS",
+      "detail": "got=e3f, expected=e3f"
+    },
+    {
+      "test": "hash_prefix(\"data/file.txt\")",
+      "status": "PASS",
+      "detail": "got=dfe, expected=dfe"
+    },
+    {
+      "test": "hash_prefix(\"image.png\")",
+      "status": "PASS",
+      "detail": "got=d2b, expected=d2b"
+    },
+    {
+      "test": "hash_prefix(\"\")",
+      "status": "PASS",
+      "detail": "got=d41, expected=d41"
+    },
+    {
+      "test": "hash_prefix format \"test1\"",
+      "status": "PASS",
+      "detail": "prefix=5a1, valid=True"
+    },
+    {
+      "test": "hash_prefix format \"test2\"",
+      "status": "PASS",
+      "detail": "prefix=ad0, valid=True"
+    },
+    {
+      "test": "hash_prefix format \"test3\"",
+      "status": "PASS",
+      "detail": "prefix=8ad, valid=True"
+    },
+    {
+      "test": "hash distribution 1000 keys",
+      "status": "PASS",
+      "detail": "distinct=887/1000"
+    },
+    {
+      "test": "extract(logs/20260101.log)",
+      "status": "PASS",
+      "detail": "got='logs'"
+    },
+    {
+      "test": "extract(20260101/file.txt)",
+      "status": "PASS",
+      "detail": "got='20260101'"
+    },
+    {
+      "test": "extract(no_slash_key)",
+      "status": "FAIL",
+      "detail": "got='no_slash'"
+    },
+    {
+      "test": "extract(short)",
+      "status": "PASS",
+      "detail": "got='short'"
+    },
+    {
+      "test": "STANDARD+100->COLD",
+      "status": "PASS",
+      "detail": "got=COLD"
+    },
+    {
+      "test": "STANDARD+45->WARM",
+      "status": "PASS",
+      "detail": "got=WARM"
+    },
+    {
+      "test": "STANDARD+10->None",
+      "status": "PASS",
+      "detail": "got=None"
+    },
+    {
+      "test": "WARM+70->COLD",
+      "status": "PASS",
+      "detail": "got=COLD"
+    },
+    {
+      "test": "WARM+30->None",
+      "status": "PASS",
+      "detail": "got=None"
+    },
+    {
+      "test": "COLD+365->None",
+      "status": "PASS",
+      "detail": "got=None"
+    },
+    {
+      "test": "STANDARD+30(boundary)->WARM",
+      "status": "PASS",
+      "detail": "got=WARM"
+    },
+    {
+      "test": "STANDARD+90(boundary)->COLD",
+      "status": "PASS",
+      "detail": "got=COLD"
+    },
+    {
+      "test": "WARM+60(boundary)->COLD",
+      "status": "PASS",
+      "detail": "got=COLD"
+    },
+    {
+      "test": "parse valid ISO+Z",
+      "status": "PASS",
+      "detail": "got=2026-01-15 08:30:00+00:00"
+    },
+    {
+      "test": "parse empty",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "test": "parse None",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "test": "parse invalid",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "test": "CES namespace = SYS.OBS",
+      "status": "PASS",
+      "detail": "SYS.OBS"
+    },
+    {
+      "test": "CES metrics count = 4",
+      "status": "PASS",
+      "detail": "got=4"
+    },
+    {
+      "test": "CES metric: get_request_count",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "test": "CES metric: put_request_count",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "test": "CES metric: head_request_count",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "test": "CES metric: delete_request_count",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "test": "entropy=0.5->Critical",
+      "status": "PASS",
+      "detail": "got=Critical"
+    },
+    {
+      "test": "entropy=1.99->Critical",
+      "status": "PASS",
+      "detail": "got=Critical"
+    },
+    {
+      "test": "entropy=2.0->High",
+      "status": "PASS",
+      "detail": "got=High"
+    },
+    {
+      "test": "entropy=2.99->High",
+      "status": "PASS",
+      "detail": "got=High"
+    },
+    {
+      "test": "entropy=3.0->Medium",
+      "status": "PASS",
+      "detail": "got=Medium"
+    },
+    {
+      "test": "entropy=4.99->Medium",
+      "status": "PASS",
+      "detail": "got=Medium"
+    },
+    {
+      "test": "entropy=5.0->Low",
+      "status": "PASS",
+      "detail": "got=Low"
+    },
+    {
+      "test": "entropy=10.0->Low",
+      "status": "PASS",
+      "detail": "got=Low"
+    },
+    {
+      "test": "high ts_ratio->seq",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "test": "monotonic->seq",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "test": "low entropy->seq",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "test": "all good->not seq",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "test": "boundary ts=0.5->not seq",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "test": "boundary entropy=3.0->not seq",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "test": "HW_ACCESS_KEY read",
+      "status": "PASS",
+      "detail": "got=test_ak"
+    },
+    {
+      "test": "HW_SECRET_KEY read",
+      "status": "PASS",
+      "detail": "got=test_sk"
+    },
+    {
+      "test": "Fallback HUAWEICLOUD_SDK_AK",
+      "status": "PASS",
+      "detail": "got=fb_ak"
+    },
+    {
+      "test": "Generic scan HWC_ACCESS_KEY",
+      "status": "FAIL",
+      "detail": "got=OQ10KCDJB7OSNZDOJL1Y"
+    },
+    {
+      "test": "transform with path",
+      "status": "PASS",
+      "detail": "got=e3f-logs/20260101-01.log"
+    },
+    {
+      "test": "transform without path",
+      "status": "PASS",
+      "detail": "got=f0c-simple_file.txt"
+    },
+    {
+      "test": "endpoint for cn-north-4",
+      "status": "PASS",
+      "detail": "got=https://obs.cn-north-4.myhuaweicloud.com"
+    },
+    {
+      "test": "endpoint for cn-east-3",
+      "status": "PASS",
+      "detail": "got=https://obs.cn-east-3.myhuaweicloud.com"
+    },
+    {
+      "test": "endpoint for ap-southeast-1",
+      "status": "PASS",
+      "detail": "got=https://obs.ap-southeast-1.myhuaweicloud.com"
+    },
+    {
+      "test": "CES region cn-north-4",
+      "status": "PASS",
+      "detail": "mapped OK"
+    },
+    {
+      "test": "CES region cn-north-1",
+      "status": "PASS",
+      "detail": "mapped OK"
+    },
+    {
+      "test": "CES region cn-east-3",
+      "status": "PASS",
+      "detail": "mapped OK"
+    },
+    {
+      "test": "CES region cn-south-1",
+      "status": "PASS",
+      "detail": "mapped OK"
+    },
+    {
+      "test": "CES fallback for unknown region",
+      "status": "PASS",
+      "detail": "fallback to CN_NORTH_4"
+    },
+    {
+      "test": "analyze_naming_pattern.py has 4 params",
+      "status": "PASS",
+      "detail": "params=['--bucket-name', '--region', '--sample-size', '--recommend-prefix']"
+    },
+    {
+      "test": "analyze_qps_distribution.py has 4 params",
+      "status": "PASS",
+      "detail": "params=['--bucket-name', '--region', '--time-range', '--detect-hotspot']"
+    },
+    {
+      "test": "analyze_storage_class.py has 4 params",
+      "status": "PASS",
+      "detail": "params=['--bucket-name', '--region', '--sample-size', '--recommend-transition']"
+    },
+    {
+      "test": "generate_report.py has 4 params",
+      "status": "PASS",
+      "detail": "params=['--bucket-name', '--region', '--sample-size', '--time-range']"
+    }
+  ]
+}
