@@ -2,9 +2,10 @@
 
 ## Functional Requirements
 
-- [x] All 53 operations documented in SKILL.md
-- [x] All 10 functional domains covered
+- [x] All 59 operations documented in SKILL.md (54 CLI incl. PatchNodeConfig + 5 model warm-up via raw REST)
+- [x] All 11 functional domains covered
 - [x] CLI commands verified available in hcloud
+- [x] Model warm-up (ckpt-warm-up-task) via raw-REST client (`scripts/pool_warmup_api.py`) and image warm-up via native hcloud `PatchNodeConfig`, with `--dryrun` verification
 - [x] Write operations require user confirmation
 - [x] Destructive operations show warnings
 - [x] Error handling documented
@@ -29,4 +30,4 @@
 - [ ] Read operations tested (list/show/query)
 - [ ] Write operations tested with confirmation flow
 - [ ] Error handling tested for common failures
-- [ ] All 10 functional domains have at least one test case
+- [ ] All 11 functional domains have at least one test case

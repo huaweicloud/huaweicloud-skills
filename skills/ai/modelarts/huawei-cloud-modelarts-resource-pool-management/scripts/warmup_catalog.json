@@ -1,0 +1,167 @@
+{
+  "create_ckpt_warm_up_task": {
+    "method": "POST",
+    "path": "/v2/{project_id}/pools/{pool_name}/ckpt-warm-up-task",
+    "path_params": [
+      "pool_name"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": "CreateCkptWarmUpTaskRequest",
+    "body_fields": [
+      {
+        "json": "metadata",
+        "attr": "metadata",
+        "type": "object",
+        "required": true,
+        "nested_model": true,
+        "description": "元数据",
+        "nested_fields": [
+          {
+            "json": "labels",
+            "type": "object",
+            "required": true,
+            "description": "标签信息",
+            "nested_fields": [
+              {
+                "json": "os.modelarts/name",
+                "type": "string",
+                "required": true,
+                "description": "模型预热任务名称",
+                "example": "my-warmup-task"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "json": "spec",
+        "attr": "spec",
+        "type": "object",
+        "required": true,
+        "nested_model": true,
+        "description": "模型预热任务配置信息",
+        "nested_fields": [
+          {
+            "json": "provider",
+            "type": "string",
+            "required": true,
+            "description": "存储提供者，枚举值 MEM 表示内存",
+            "example": "MEM"
+          },
+          {
+            "json": "maxCacheSize",
+            "type": "string",
+            "required": true,
+            "description": "最大空间占用大小（GB）",
+            "example": "1"
+          },
+          {
+            "json": "obsUrl",
+            "type": "string",
+            "required": true,
+            "description": "模型文件 OBS 源 Url",
+            "example": "obs://bucket/path/model"
+          },
+          {
+            "json": "replicas",
+            "type": "integer",
+            "required": true,
+            "description": "期望预热节点数",
+            "example": 1
+          },
+          {
+            "json": "extendParams",
+            "type": "object",
+            "required": false,
+            "description": "高级选项",
+            "nested_fields": [
+              {
+                "json": "userId",
+                "type": "string",
+                "required": false,
+                "description": "下载模型文件所属的 linux 用户 ID（≤65535）",
+                "example": "1021"
+              },
+              {
+                "json": "userGroupId",
+                "type": "string",
+                "required": false,
+                "description": "下载模型文件所属的 linux 用户组 ID（≤65535）",
+                "example": "1022"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "list_ckpt_warm_up_tasks": {
+    "method": "GET",
+    "path": "/v2/{project_id}/pools/{pool_name}/ckpt-warm-up-task",
+    "path_params": [
+      "pool_name"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": []
+  },
+  "show_ckpt_warm_up_task": {
+    "method": "GET",
+    "path": "/v2/{project_id}/pools/{pool_name}/ckpt-warm-up-task/{ckpt_warm_up_task_name}",
+    "path_params": [
+      "pool_name",
+      "ckpt_warm_up_task_name"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": []
+  },
+  "update_ckpt_warm_up_task": {
+    "method": "PATCH",
+    "path": "/v2/{project_id}/pools/{pool_name}/ckpt-warm-up-task/{ckpt_warm_up_task_name}",
+    "path_params": [
+      "pool_name",
+      "ckpt_warm_up_task_name"
+    ],
+    "query_params": [],
+    "header_params": [
+      "Content-Type"
+    ],
+    "content_type": "application/merge-patch+json",
+    "body_type": "PatchCkptWarmUpTaskRequest",
+    "body_fields": [
+      {
+        "json": "spec",
+        "attr": "spec",
+        "type": "object",
+        "required": false,
+        "nested_model": true,
+        "description": "模型预热任务配置信息（merge-patch）",
+        "nested_fields": [
+          {
+            "json": "replicas",
+            "type": "integer",
+            "required": false,
+            "description": "期望预热节点数",
+            "example": 3
+          }
+        ]
+      }
+    ]
+  },
+  "delete_ckpt_warm_up_task": {
+    "method": "DELETE",
+    "path": "/v2/{project_id}/pools/{pool_name}/ckpt-warm-up-task/{ckpt_warm_up_task_name}",
+    "path_params": [
+      "pool_name",
+      "ckpt_warm_up_task_name"
+    ],
+    "query_params": [],
+    "header_params": [],
+    "body_type": null,
+    "body_fields": []
+  }
+}

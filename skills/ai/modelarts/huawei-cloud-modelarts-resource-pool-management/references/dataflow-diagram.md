@@ -26,7 +26,7 @@ graph TD
     
     FormatResult --> Done[Complete]
     
-    subgraph "10 Functional Domains"
+    subgraph "11 Functional Domains"
         D1[Resource Pool Mgmt]
         D2[Pool Nodes]
         D3[Node Pool Mgmt]
@@ -37,6 +37,7 @@ graph TD
         D8[Scheduled Events]
         D9[OS Configuration]
         D10[Flavors & Events]
+        D11[Model & Image Warm-up]
     end
     
     Identify --> D1
@@ -49,6 +50,7 @@ graph TD
     Identify --> D8
     Identify --> D9
     Identify --> D10
+    Identify --> D11
 ```
 
 ## Operation Classification
@@ -84,5 +86,8 @@ graph LR
         W9[Batch Tags]
         W10[Create Plugin]
         W11[Accept Event]
+        W12[Model/Image Warm-up]
     end
 ```
+
+> 注：D11「Model & Image Warm-up」：模型预热(ckpt-warm-up-task)走 `scripts/pool_warmup_api.py` 的 raw REST；镜像预热(PatchNodeConfig)走 hcloud CLI。

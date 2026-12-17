@@ -1,6 +1,6 @@
 # CLI Command Examples — ModelArts Resource Pool Management
 
-> Detailed command syntax and examples for all 53 ModelArts resource pool CLI APIs.
+> Detailed command syntax and examples for all 54 ModelArts resource pool CLI APIs (incl. `PatchNodeConfig` for image warm-up), plus 5 model warm-up (ckpt) operations via the raw-REST Python client (`scripts/pool_warmup_api.py`).
 > Replace `{region}` with actual region (e.g., `cn-north-4`). `project_id` auto-resolved if omitted.
 
 > **⚠️ CRITICAL — `--pool_name` uses resource `metadata.name`, NOT the display label name.**
@@ -69,8 +69,9 @@
 | 51 | ListEvents | GET | Resource | No | List events |
 | 52 | ShowNodeConfigTemplate | GET | Resource | No | Show node config template |
 | 53 | ShowPoolNodeConfigTemplate | GET | Resource | No | Show pool node config template |
+| 54 | PatchNodeConfig | PATCH | Warm-up | Yes | Image warm-up (PATCH node-config) |
 
-**Statistics**: 53 total operations — 26 read (GET), 27 write (POST/PATCH/DELETE), 10 functional domains.
+**Statistics**: 54 CLI operations (53 original + PatchNodeConfig for image warm-up) — 26 read (GET), 28 write (POST/PATCH/DELETE) — plus 5 model warm-up (ckpt) operations via the raw-REST client = 59 total; 11 functional domains.
 
 ---
 
@@ -978,5 +979,32 @@ CreateNodePool, PatchNodePool, DeleteNodePool,
 CreateNetwork, PatchNetwork, DeleteNetwork,
 BatchCreatePoolTags, BatchDeletePoolTags,
 CreatePoolPlugin,
-AcceptScheduledEvent
+AcceptScheduledEvent, PatchNodeConfig
+```
+
+---
+
+## Model warm-up (ckpt-warm-up-task) — via raw-REST client
+
+> hcloud CLI 不暴露 ckpt-warm-up-task，故用 `scripts/pool_warmup_api.py`（raw REST）。详见 [warm-up-api-schema.md](warm-up-api-schema.md)。所有写操作前先 `--dryrun` 复核 + 用户确认。
+
+```bash
+cd scripts
+python3 pool_warmup_api.py list-ops
+python3 pool_warmup_api.py --region {region} --project-id <PID> call list_ckpt_warm_up_tasks --pool-name <POOL>
+python3 pool_warmup_api.py --project-id <PID> call create_ckpt_warm_up_task --pool-name <POOL> --body-file body.json
+python3 pool_warmup_api.py --project-id <PID> call show_ckpt_warm_up_task --pool-name <POOL> --ckpt-warm-up-task-name <TASK>
+python3 pool_warmup_api.py --project-id <PID> call update_ckpt_warm_up_task --pool-name <POOL> --ckpt-warm-up-task-name <TASK> --body-json '{"spec":{"replicas":3}}'
+python3 pool_warmup_api.py --project-id <PID> call delete_ckpt_warm_up_task --pool-name <POOL> --ckpt-warm-up-task-name <TASK>
+```
+
+## Image warm-up (镜像预热) — native hcloud `PatchNodeConfig`
+
+> 镜像预热直接用 hcloud CLI 原生 `PatchNodeConfig`（PATCH node-config）。仅 Dedicate 专属池；请求含 `image_warm_up` 时需 `CreateWarmupTask` 权限。
+
+```bash
+hcloud ModelArts PatchNodeConfig --cli-region={region} --pool_name=<POOL> \
+  --spec.configs.image_warm_up.1.name=imgwarmup-001 \
+  --spec.configs.image_warm_up.1.type=SWR \
+  --spec.configs.image_warm_up.1.image=swr.cn-north-4.myhuaweicloud.com/ns/repo:v1.0
 ```

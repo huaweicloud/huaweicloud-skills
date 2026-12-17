@@ -1,6 +1,6 @@
 # API Paths (from SDK Source)
 
-> REST API paths for all 53 ModelArts resource pool operations, extracted from the Huawei Cloud SDK source code.
+> REST API paths for all 53 ModelArts resource pool CLI operations, plus 6 warm-up operations (5 model warm-up via raw REST + image warm-up via hcloud `PatchNodeConfig`), extracted from the Huawei Cloud SDK source code and official API definitions.
 
 ---
 
@@ -106,3 +106,17 @@
 | 51 | ListEvents | GET | `/v2/{project_id}/events` |
 | 52 | ShowNodeConfigTemplate | GET | `/v2/{project_id}/node-config-templates/{nodeconfigtemplate_name}` |
 | 53 | ShowPoolNodeConfigTemplate | GET | `/v2/{project_id}/pools/{pool_name}/node-config-templates` |
+
+## 11. Model & Image Warm-up (6 ops — 5 model warm-up via raw REST + 1 image warm-up via hcloud CLI)
+
+> 模型预热 ckpt-warm-up-task：hcloud 未暴露，走 `scripts/pool_warmup_api.py`（raw REST）。
+> 镜像预热：直接用 hcloud 原生 `hcloud ModelArts PatchNodeConfig`（PATCH node-config）。
+
+| # | Operation | 方式 | HTTP | API Path |
+|---|-----------|------|------|----------|
+| 54 | create_ckpt_warm_up_task | raw REST | POST | `/v2/{project_id}/pools/{pool_name}/ckpt-warm-up-task` |
+| 55 | list_ckpt_warm_up_tasks | raw REST | GET | `.../ckpt-warm-up-task` |
+| 56 | show_ckpt_warm_up_task | raw REST | GET | `.../ckpt-warm-up-task/{ckpt_warm_up_task_name}` |
+| 57 | update_ckpt_warm_up_task | raw REST | PATCH | `.../ckpt-warm-up-task/{ckpt_warm_up_task_name}` (merge-patch) |
+| 58 | delete_ckpt_warm_up_task | raw REST | DELETE | `.../ckpt-warm-up-task/{ckpt_warm_up_task_name}` |
+| 59 | PatchNodeConfig (image warm-up) | hcloud CLI | PATCH | `/v2/{project_id}/pools/{pool_name}/node-config` (merge-patch) |

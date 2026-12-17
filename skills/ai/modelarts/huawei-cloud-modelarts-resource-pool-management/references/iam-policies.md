@@ -46,6 +46,26 @@
 }
 ```
 
+### Model & Image Warm-up (模型预热/镜像预热)
+
+```json
+{
+  "Version": "1.1",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "modelarts:pool:createWarmupTask",
+        "modelarts:pool:update"
+      ],
+      "Resource": "*"
+    }
+  ]
+}
+```
+
+> 后端细粒度检查为 `workspace.CreateWarmupTask`；实际 IAM 动作名（示例 `modelarts:pool:createWarmupTask`）以 IAM 控制台为准。镜像预热还需 `modelarts:pool:update`（PATCH node-config）。Combined 策略的 `modelarts:pool:*` 已覆盖两者。
+
 ---
 
 ## Combined Policy (All Operations)
@@ -144,6 +164,10 @@ For query-only access (no write operations):
 ### modelarts:pool:delete
 - DeletePool, DeleteNodePool, DeleteNetwork
 - BatchDeletePoolNodes, BatchDeletePoolTags
+
+### modelarts:pool:createWarmupTask
+- CreateCkptWarmUpTask, PatchCkptWarmUpTask, DeleteCkptWarmUpTask (model warm-up 模型预热)
+- PatchNodeConfig 携带 spec.configs.image_warm_up (image warm-up 镜像预热；亦需 modelarts:pool:update)
 
 ---
 

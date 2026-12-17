@@ -1,17 +1,20 @@
 ---
 name: huawei-cloud-modelarts-resource-pool-management
-description: "Manage Huawei Cloud ModelArts dedicated resource pools (专属资源池) and node pools through full lifecycle operations via hcloud CLI. Covers 53 operations across 10 functional domains: resource pool management, pool nodes, node pool management, network resources, tag management, plugin management, jobs/tasks, scheduled events, OS configuration, and resource flavor/event queries. Includes BSS on-demand pricing inquiry before chargeable operations (create/expand) to inform users of costs. All write operations require user confirmation.\nTriggers include: \"资源池\", \"专属资源池\", \"resource pool\", \"创建资源池\", \"查询资源池\", \"删除资源池\", \"更新资源池\", \"资源池监控\", \"资源池节点\", \"pool node\", \"节点池\", \"node pool\", \"资源池网络\", \"pool network\", \"资源池标签\", \"pool tags\", \"插件\", \"plugin\", \"工作负载\", \"workload\", \"定时事件\", \"scheduled event\", \"OS配置\", \"规格列表\", \"ModelArts resource pool\", \"manage resource pool\", \"询价\", \"pricing\", \"按需价格\", \"价格查询\".\n"
+description: |
+  Manage Huawei Cloud ModelArts dedicated resource pools (专属资源池) and node pools through full lifecycle operations via hcloud CLI. Covers 59 operations across 11 functional domains: resource pool management, pool nodes, node pool management, network resources, tag management, plugin management, jobs/tasks, scheduled events, OS configuration, resource flavor/event queries, and model/image warm-up (模型预热/镜像预热). Includes BSS on-demand pricing inquiry before chargeable operations (create/expand) to inform users of costs. All write operations require user confirmation.
+  Triggers include: "资源池", "专属资源池", "resource pool", "创建资源池", "查询资源池", "删除资源池", "更新资源池", "资源池监控", "资源池节点", "pool node", "节点池", "node pool", "资源池网络", "pool network", "资源池标签", "pool tags", "插件", "plugin", "工作负载", "workload", "定时事件", "scheduled event", "OS配置", "规格列表", "ModelArts resource pool", "manage resource pool", "询价", "pricing", "按需价格", "价格查询", "模型预热", "镜像预热", "预热任务", "镜像预热任务", "ckpt warm-up", "checkpoint warm-up", "image warm-up", "warm-up task", "PatchNodeConfig".
+tags: [huawei-cloud, modelarts, resource-pool, warm-up, pricing]
 ---
 
 # Huawei Cloud ModelArts Resource Pool Management
 
-> Full lifecycle management for ModelArts dedicated resource pools and node pools via hcloud CLI — 53 operations across 10 functional domains.
+> Full lifecycle management for ModelArts dedicated resource pools and node pools via hcloud CLI — 59 operations across 11 functional domains (54 CLI incl. PatchNodeConfig image warm-up + 5 model warm-up via a raw-REST client).
 
 ---
 
 ## Overview
 
-This skill enables users to manage Huawei Cloud ModelArts dedicated resource pools (专属资源池) and node pools through the `hcloud` CLI. It covers the complete lifecycle including resource pool CRUD, node management, node pool management, network resources, tag management, plugin management, workloads, scheduled events, OS configuration, and resource flavor queries. Pricing inquiry for chargeable operations is included via `scripts/query-pricing.sh` (KooCLI 7.3.12 no longer supports BSS, so the script fails loudly and a console/API Explorer fallback is documented).
+This skill enables users to manage Huawei Cloud ModelArts dedicated resource pools (专属资源池) and node pools through the `hcloud` CLI. It covers the complete lifecycle including resource pool CRUD, node management, node pool management, network resources, tag management, plugin management, workloads, scheduled events, OS configuration, resource flavor queries, and model/image warm-up (模型预热 via the raw-REST client `scripts/pool_warmup_api.py` since hcloud lacks the ckpt warm-up APIs; 镜像预热 via native hcloud `PatchNodeConfig`). Pricing inquiry for chargeable operations is included via `scripts/query-pricing.sh` (in environments where KooCLI's `hcloud BSS` is unavailable the script fails loudly and a console/API Explorer fallback is documented; where BSS is available it returns real prices).
 
 > **⚠️ Scope boundary**: This skill is used **ONLY** for ModelArts dedicated resource pool / node pool / network / tag / plugin management. It does **NOT** handle OBS buckets, ECS instances, or any other Huawei Cloud service operations. For non-ModelArts requests (e.g., "query my OBS bucket"), decline and point the user to the appropriate service-specific skill.
 
@@ -20,11 +23,15 @@ This skill enables users to manage Huawei Cloud ModelArts dedicated resource poo
 - **CreatePool flavors must carry the `.d` suffix**: Only flavors like `modelarts.vm.cpu.16u64g.d` can create a dedicated pool. Flavors WITHOUT the `.d` suffix (e.g., `modelarts.vm.cpu.8ud`) fail with `ModelArts.50004000 Invalid flavor ... is not available for your project`. Always verify the targeted flavor with `ListResourceFlavors` before `CreatePool`.
 - **BatchResetPoolNodes is NOT available for regular VM pools**: `rollingConfig.strategy` has no valid value for VM pools, so batch reset only works when the pool supports a valid strategy. For regular VM nodes, resets must be done by deleting and recreating the nodes instead.
 - **BatchResizePoolNodes only supports hyperinstance nodes**: resizing is not supported for regular VM nodes; use delete-recreate as the fallback for VM pools.
+- **Model warm-up (ckpt-warm-up-task) is NOT exposed by hcloud CLI**: use the raw-REST Python client `scripts/pool_warmup_api.py` (mirrors the infer2 skill's approach). **Image warm-up uses the native hcloud CLI `PatchNodeConfig`** (PATCH node-config) — no raw REST needed.
+- **Image warm-up needs a Dedicate pool + CreateWarmupTask permission**: `PatchPoolNodeConfig` returns 403 for non-Dedicate pools, and when `spec.configs.image_warm_up` is present it additionally checks the `CreateWarmupTask` fine-grained permission.
 
 ### Architecture
 
 ```
 User Request → Agent → hcloud ModelArts <Operation> --cli-region={region} [--params] → Huawei Cloud ModelArts API
+镜像预热 → Agent → hcloud ModelArts PatchNodeConfig → ModelArts API（走 hcloud CLI）
+模型预热 → Agent → scripts/pool_warmup_api.py → raw REST .../ckpt-warm-up-task → ModelArts API（AK/SK 或 IAM Token）
 ```
 
 ### Applicable Scenarios
@@ -39,6 +46,7 @@ User Request → Agent → hcloud ModelArts <Operation> --cli-region={region} [-
 - **Scheduled Events**: List and accept scheduled events
 - **OS Configuration**: Show OS user config and quotas
 - **Resource Flavors & Events**: List resource flavors, events, node config templates
+- **Model & Image Warm-up (模型预热/镜像预热)**: Create/list/show/update/delete ckpt warm-up tasks (raw REST, `scripts/pool_warmup_api.py`); add/delete image warm-up via native hcloud `PatchNodeConfig` (PATCH node-config)
 
 ---
 
@@ -48,6 +56,7 @@ User Request → Agent → hcloud ModelArts <Operation> --cli-region={region} [-
 2. **Huawei Cloud AK/SK** configured via hcloud (see Security & Credential Check below)
 3. **ModelArts service** enabled in the target region
 4. **IAM permissions** — See [references/iam-policies.md](references/iam-policies.md)
+5. **Python 3.8+ (model warm-up only)** — for model warm-up (ckpt-warm-up-task): `pip install requests huaweicloudsdkcore` (AK/SK signing needs `huaweicloudsdkcore`; `requests`-only if using IAM Token)
 
 ### Security & Credential Check
 
@@ -58,7 +67,7 @@ User Request → Agent → hcloud ModelArts <Operation> --cli-region={region} [-
 - 🚫 **NEVER** read, echo, or print AK/SK values (e.g., `cat ~/.hcloud/config.json`, `echo $HW_ACCESS_KEY` is FORBIDDEN)
 - 🚫 **NEVER** read or cat credential files such as `~/.hcloud/config.json` or any file that may contain secrets
 - 🚫 **NEVER** ask the user to input AK/SK directly in the conversation or command line
-- 🚫 **NEVER** execute `hcloud configure set --cli-access-key=... --cli-secret-key=...` — credential configuration is the **user's responsibility**, done outside the agent session
+- 🚫 **NEVER** execute the hcloud credential-configuration command (`hcloud configure set`) or pass access keys on the command line — credential configuration is the **user's responsibility**, done outside the agent session
 - 🚫 **NEVER** pass `--cli-access-key`/`--cli-secret-key` on **every API call** — they will be exposed in process listings (`ps aux`) for the entire request duration
 - ✅ **ALWAYS** use `hcloud configure list` to check credential status (presence check only, not values)
 - ✅ If no valid profile exists, **STOP** and instruct the user to configure credentials outside this session
@@ -82,8 +91,8 @@ hcloud configure list
   > Log in to [Huawei Cloud Console](https://console.huaweicloud.com) → IAM → Access Keys. If you don't have one, click "Create Access Key" and save it securely.
   >
   > **② Run this in your terminal (one-time setup):**
-  > ```bash
-  > hcloud configure set --cli-access-key=<YOUR_AK> --cli-secret-key=<YOUR_SK>
+  > ```text
+  > hcloud configure set    # then enter Access Key / Secret Key interactively
   > ```
   > *(Replace `<YOUR_AK>` and `<YOUR_SK>` with the values from step ①)*
   >
@@ -97,13 +106,13 @@ hcloud configure list
 
 The user configures credentials **outside the agent session** (in their own terminal):
 
-```bash
+```text
 # One-time setup — run this in your terminal, NOT in the agent chat
 HISTCONTROL=ignorespace
- hcloud configure set --cli-access-key=<YOUR_AK> --cli-secret-key=<YOUR_SK>
+hcloud configure set    # then enter Access Key / Secret Key interactively
 ```
 
-> ⚠️ **Note**: hcloud CLI does **NOT** read `HW_ACCESS_KEY`/`HW_SECRET_KEY` environment variables (those are for Python SDK only). For environment-variable auth, KooCLI supports `HUAWEICLOUD_SDK_AK`/`HUAWEICLOUD_SDK_SK` (or `HUAWEI_ACCESS_KEY`/`HUAWEI_SECRET_KEY`) or the `--cli-access-key`/`--cli-secret-key` parameters; the recommended persistent method is `hcloud configure` (stores credentials in `~/.hcloud/config.json`). See [references/cli-installation-guide.md](references/cli-installation-guide.md) for details.
+> ⚠️ **Note**: hcloud CLI does **NOT** read `HW_ACCESS_KEY`/`HW_SECRET_KEY` environment variables (those are for Python SDK only). For environment-variable auth, KooCLI supports `HUAWEICLOUD_SDK_AK`/`HUAWEICLOUD_SDK_SK` (or `HUAWEI_ACCESS_KEY`/`HUAWEI_SECRET_KEY`) or the `--cli-access-key`/`--cli-secret-key` parameters; the recommended persistent method is `hcloud configure` (stores credentials in `~/.hcloud/config.json`). See [references/cli-installation-guide.md](references/cli-installation-guide.md) for details. **For the warm-up Python client**, credentials are read from `HW_ACCESS_KEY`/`HW_SECRET_KEY` (AK/SK signing) or `IAM_TOKEN`, and are never printed.
 
 ---
 
@@ -125,6 +134,7 @@ Determine which resource pool operation the user needs based on their request:
 | List/accept scheduled events | Scheduled Events |
 | Show OS config/quotas | OS Configuration |
 | List flavors/events/templates | Resource Flavors & Events |
+| Model/image warm-up (模型预热/镜像预热) | Warm-up (raw REST Python client) |
 
 ### Step 2: Execute CLI Command
 
@@ -168,6 +178,7 @@ hcloud ModelArts <Operation> --cli-region={region} [--key=value ...]
 > | BatchResetPoolNodes | strategy not supported for VM pools | Known limitation, inform user |
 > | BatchResizePoolNodes | Only supports hyperinstance nodes | Known limitation, inform user |
 > | DeleteNetwork | Fails if network in use by pool | Delete pool first |
+| PatchNodeConfig (image warm-up) | Content-Type `application/merge-patch+json`; Dedicate 专属池 only; needs CreateWarmupTask permission | Use `hcloud ModelArts PatchNodeConfig` |
 >
 > **Skipping this step will cause preventable failures.** Every issue in the table was discovered through real API testing.
 
@@ -175,11 +186,16 @@ hcloud ModelArts <Operation> --cli-region={region} [--key=value ...]
 
 For all write operations (Create/Update/Delete/Patch/Batch/Accept), **prompt the user for confirmation before execution**. For chargeable operations (CreatePool, CreateNodePool, PatchNodePool, BatchResizePoolNodes, CreateOrderId), **inquire pricing first** to inform the user of costs. See [references/pricing-inquiry.md](references/pricing-inquiry.md) for the pricing inquiry workflow.
 
-> **⚠️ BSS pricing is unavailable on KooCLI 7.3.12** — `hcloud BSS ...` fails with `[USE_ERROR]Unsupported service: BSS.` (and still exits 0). Therefore:
+> **⚠️ BSS pricing may be unavailable on some KooCLI 7.3.12 environments** — where it is unavailable, `hcloud BSS ...` reports `[USE_ERROR]Unsupported service: BSS.` (and still exits 0); where it is available, the same call returns real prices. Therefore:
 > - Prefer `scripts/query-pricing.sh`, which **fails loudly** (non-zero exit) instead of reporting a misleading `0.00 元`;
 > - If the script reports pricing unavailable, **stop and tell the user pricing could not be verified**, and direct them to the BSS **API Explorer** or the console 费用中心 to confirm the price manually;
 > - **Never** present `0 元` / empty pricing as "free". The "user must confirm cost before any write" guardrail **stays in force** — only the inquiry mechanism is degraded.
 > See [references/pricing-inquiry.md](references/pricing-inquiry.md) for details.
+
+> **Pricing quick check** (runnable example; replace the billing code with the target flavor's `billingCode`):
+> ```bash
+> bash scripts/query-pricing.sh --region cn-north-4 --billing modelarts.vm.cpu.8ud
+> ```
 
 > **Pagination reminder**: `ListPools` is not paginated and takes no `--limit`/`--offset`/`--pool_name`; `ListPoolNodes` uses `--limit` + `--continue`. See [references/cli-command-examples.md](references/cli-command-examples.md).
 
@@ -208,7 +224,7 @@ hcloud ModelArts <Operation> --cli-region={region} [--key=value ...]
 
 ## Core Commands
 
-All 53 CLI command examples across 10 functional domains are documented in a separate reference file.
+All 59 operations (54 CLI operations — incl. PatchNodeConfig for image warm-up — plus 5 model warm-up ckpt operations via the raw-REST Python client) across 11 functional domains are documented in the reference files.
 
 > **📖 For detailed command syntax, parameters, and examples, read [references/cli-command-examples.md](references/cli-command-examples.md)**
 
@@ -226,6 +242,7 @@ All 53 CLI command examples across 10 functional domains are documented in a sep
 | 8 | Scheduled Events | 2 | ListScheduledEvents, AcceptScheduledEvent |
 | 9 | OS Configuration | 2 | ShowOsConfig, ShowOsQuota |
 | 10 | Resource Flavors & Events | 4 | ListResourceFlavors, ListEvents, ShowNodeConfigTemplate, ShowPoolNodeConfigTemplate |
+| 11 | Model & Image Warm-up (模型预热/镜像预热) | 6 | CreateCkptWarmUpTask, ListCkptWarmUpTasks, ShowCkptWarmUpTask, PatchCkptWarmUpTask, DeleteCkptWarmUpTask, PatchNodeConfig (image warm-up) |
 
 > When executing any command, always refer to the reference file for exact parameter names, required/optional flags, and usage patterns.
 
@@ -243,6 +260,7 @@ All 53 CLI command examples across 10 functional domains are documented in a sep
 | `{flavor_id}` | Create/Resize | Resource flavor ID (CreatePool requires a flavor with `.d` suffix, e.g. `modelarts.vm.cpu.16u64g.d`; flavors without `.d` like `8ud` cannot create pools) | `modelarts.vm.cpu.16u64g.d` |
 | `{project_id}` | No (auto) | Project ID, auto-resolved if omitted | Omit for default |
 | `{order_name}` | ShowOrder | Order name | `order-xxx` |
+| `{ckpt_warm_up_task_name}` | Warm-up show/update/delete | 模型预热任务名 (metadata.name, e.g. `ckpt-warm-up-task-xxxx`) | `ckpt-warm-up-task-xxxx` |
 
 ---
 
@@ -251,11 +269,16 @@ All 53 CLI command examples across 10 functional domains are documented in a sep
 If a CLI operation fails due to a CLI bug, fall back to SDK:
 
 ```python
+import os
 from huaweicloudsdkcore.auth.credentials import BasicCredentials
 from huaweicloudsdkmodelarts.v2.modelarts_client import ModelArtsClient
 from huaweicloudsdkmodelarts.v2.region.modelarts_region import ModelArtsRegion
 
-credentials = BasicCredentials(ak="{AK}", sk="{SK}", project_id="{project_id}")
+credentials = BasicCredentials(
+    os.environ["HUAWEICLOUD_SDK_AK"],
+    os.environ["HUAWEICLOUD_SDK_SK"],
+    "{project_id}",
+)
 client = ModelArtsClient.new_builder() \
     .with_credentials(credentials) \
     .with_region(ModelArtsRegion.value_of("{region}")) \
@@ -268,7 +291,8 @@ client = ModelArtsClient.new_builder() \
 
 | Document | Description |
 |----------|-------------|
-| [references/cli-command-examples.md](references/cli-command-examples.md) | Detailed CLI command syntax and examples for all 53 APIs |
+| [references/cli-command-examples.md](references/cli-command-examples.md) | Detailed CLI command syntax and examples for all 59 operations |
+| [references/warm-up-api-schema.md](references/warm-up-api-schema.md) | 模型预热 (ckpt-warm-up-task) & 镜像预热 (PatchNodeConfig) request/response schema + raw-REST client usage |
 | [references/api-paths.md](references/api-paths.md) | REST API paths from SDK source |
 | [references/iam-policies.md](references/iam-policies.md) | Least-privilege IAM policies |
 | [references/known-issues.md](references/known-issues.md) | Known issues and workarounds |
@@ -286,6 +310,7 @@ client = ModelArtsClient.new_builder() \
 
 **Critical (will cause immediate failure):**
 - **PATCH operations** (PatchPool/PatchNetwork/PatchNodePool): Must use `--cli-jsonInput` with `Content-Type: application/merge-patch+json` header
+- **PatchNodeConfig (image warm-up)**: PATCH node-config requires `application/merge-patch+json`, works only on **Dedicate** pools, and needs the `CreateWarmupTask` permission when `spec.configs.image_warm_up` is set
 - **BatchUpdatePoolNodes**: `--action` values are `openHaRedundant/closeHaRedundant/createTags/deleteTags`, NOT `true/false`; use `--cli-jsonInput`
 - **CreatePool**: Network name must be full name with project ID suffix; pool type is `Dedicate` (no trailing d)
 - **CreateNodePool**: `count` must be ≥ 1; `maxCount` must be ≤ `count`
@@ -309,7 +334,7 @@ client = ModelArtsClient.new_builder() \
 ## Notes
 
 - All write operations (Create/Update/Delete/Patch/Batch/Accept) require user confirmation before execution
-- Chargeable operations (CreatePool, CreateNodePool, PatchNodePool, BatchResizePoolNodes, CreateOrderId) require a pricing inquiry so costs are shown before execution. **KooCLI 7.3.12 no longer supports BSS** (`hcloud BSS ...` → `[USE_ERROR]Unsupported service: BSS.`), so use `scripts/query-pricing.sh` (which exits non-zero on failure) and fall back to the console 费用中心 / BSS API Explorer for manual price confirmation. User confirmation of cost remains mandatory; never report 0 元 as "free".
+- Chargeable operations (CreatePool, CreateNodePool, PatchNodePool, BatchResizePoolNodes, CreateOrderId) require a pricing inquiry so costs are shown before execution. **On some KooCLI 7.3.12 environments `hcloud BSS` is unavailable** (`[USE_ERROR]Unsupported service: BSS.`); where available it returns real prices. Use `scripts/query-pricing.sh` (which exits non-zero when pricing cannot be verified) and fall back to the console 费用中心 / BSS API Explorer for manual price confirmation. User confirmation of cost remains mandatory; never report 0 元 as "free".
 - **Check the response body of every hcloud call** — `hcloud` returns exit code 0 even on business/parameter errors. Treat any non-empty `error_code`/`error_msg` or a `[USE_ERROR]` prefix as failure and stop.
 - **`--pool_name` must be the resource `metadata.name`** (from `ListPools`), NOT the user-facing label name (`metadata.labels.os.modelarts/name`). Always query `ListPools` first to obtain the correct `metadata.name` before Show/Delete/List-node operations; using the label name will fail with `ModelArts.50015001 pool not found`
 - Region is not hardcoded — uses `{region}` placeholder
@@ -319,3 +344,4 @@ client = ModelArtsClient.new_builder() \
 - If no valid credentials found, agent must STOP and guide user through the 3-step configuration process (see Prerequisites section)
 - SDK fallback available when CLI encounters bugs
 - Complex nested parameters use `--cli-jsonInput` with JSON file
+- **Warm-up**: model warm-up (`ckpt-warm-up-task` CRUD) goes through `scripts/pool_warmup_api.py` (raw REST, hcloud lacks these ops); image warm-up uses native `hcloud ModelArts PatchNodeConfig` (PATCH node-config, **Dedicate pools only**, needs `CreateWarmupTask` permission). All warm-up writes require user confirmation; deleting a warm-up task is irreversible.

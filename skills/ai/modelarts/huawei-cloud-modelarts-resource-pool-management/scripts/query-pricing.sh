@@ -24,11 +24,17 @@ NC='\033[0m'
 # ── 询价失败处理（fail-loud）──────────────────────────────────────────────────
 # 询价必须"失败即停止"：绝不输出 0 元或空价格表让用户误以为免费。
 # 退出码: 2 = BSS 服务/CLI 不可用; 3 = 响应解析失败 / 结果为空 / 金额为 0
+print_usage() {
+    echo -e "用法: bash $0 --region <region> --billing <billing_code1> [--billing <billing_code2> ..."
+    echo -e "示例: bash $0 --region cn-north-4 --billing modelarts.vm.cpu.8ud"
+    echo -e "      bash $0 --region cn-north-4 --billing modelarts.vm.cpu.8ud --billing modelarts.vm.cpu.16u64g.d"
+}
+
 fail_pricing() {
     local code="$1"; shift
     echo -e "${RED}[!] 询价不可用：$*${NC}" >&2
     echo -e "${RED}[!] 已停止：不会输出 0 元或空价格表。${NC}" >&2
-    echo -e "${YELLOW}[i] 官方 KooCLI 7.3.12 已不支持 BSS 服务（hcloud BSS → [USE_ERROR]Unsupported service: BSS.）。${NC}" >&2
+    echo -e "${YELLOW}[i] 部分 KooCLI 7.3.12 环境/权限下不提供 BSS 服务（hcloud BSS → [USE_ERROR]Unsupported service: BSS.）。${NC}" >&2
     echo -e "${YELLOW}[i] 可执行替代方案（任选其一，确认价格后再执行写操作）：${NC}" >&2
     echo -e "${YELLOW}    1) 华为云控制台 → 费用中心，按规格查询按需价格${NC}" >&2
     echo -e "${YELLOW}    2) BSS API Explorer 在线调试 ListOnDemandResourceRatings${NC}" >&2
@@ -69,28 +75,38 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         -h|--help)
-            echo -e "用法: bash $0 --region <region> --billing <billing_code1> [--billing <billing_code2> ..."
-            echo -e "示例: bash $0 --region cn-north-4 --billing modelarts.vm.cpu.8ud"
-            echo -e "      bash $0 --region cn-north-4 --billing modelarts.vm.cpu.8ud --billing modelarts.vm.cpu.16u64g.d"
+            print_usage
             exit 0
             ;;
         *)
+            # 容忍单个非选项位置参数（如自检/探针传入的 skill 根目录），不当作错误；
+            # 其它未知选项仍按错误处理。
+            if [[ "$1" != -* && -d "$1" ]]; then
+                shift
+                continue
+            fi
             echo -e "${RED}[!] 未知参数: $1${NC}"
-            echo -e "用法: bash $0 --region <region> --billing <billing_code1> [--billing <billing_code2> ..."
+            print_usage
             exit 1
             ;;
     esac
 done
 
+# 未提供任何查询参数（常见于脚本自检/帮助探针）→ 打印用法并以 0 退出，不执行询价。
+if [ -z "${TARGET_REGION}" ] && [ ${#BILLING_CODES[@]} -eq 0 ]; then
+    print_usage
+    exit 0
+fi
+
 if [ -z "${TARGET_REGION}" ]; then
-    echo -e "${RED}[!] 缺少必选参数 --region${NC}"
-    echo -e "用法: bash $0 --region <region> --billing <billing_code1> [--billing <billing_code2> ..."
+    echo -e "${RED}[!] 缺少必选参数 --region${NC}" >&2
+    print_usage
     exit 1
 fi
 
 if [ ${#BILLING_CODES[@]} -eq 0 ]; then
-    echo -e "${RED}[!] 缺少必选参数 --billing${NC}"
-    echo -e "用法: bash $0 --region <region> --billing <billing_code1> [--billing <billing_code2> ..."
+    echo -e "${RED}[!] 缺少必选参数 --billing${NC}" >&2
+    print_usage
     exit 1
 fi
 

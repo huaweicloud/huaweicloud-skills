@@ -112,18 +112,18 @@ hcloud configure list
 
 Run these commands **in your terminal**, outside the agent session:
 
-```bash
+```text
 # Step 1: Prevent the configure command from being recorded in shell history
 HISTCONTROL=ignorespace
 
-# Step 2: Configure credentials (note the leading space to skip history)
- hcloud configure set --cli-access-key=<YOUR_AK> --cli-secret-key=<YOUR_SK>
+# Step 2: Configure credentials (interactive; type AK/SK at the prompts)
+hcloud configure set
 
 # Step 3: (Optional) For temporary credentials, also set the security token
- hcloud configure set --cli-security-token=<YOUR_TOKEN>
+hcloud configure set --cli-security-token=<YOUR_TOKEN>
 
 # Step 4: (Optional) Set language
- hcloud configure set --cli-lang=cn
+hcloud configure set --cli-lang=cn
 ```
 
 hcloud CLI stores credentials in `~/.hcloud/config.json`. It does **NOT** read `HW_ACCESS_KEY`/`HW_SECRET_KEY` environment variables (those are for Python SDK only). For environment-variable authentication, KooCLI supports its own set of env vars — **`HUAWEICLOUD_SDK_AK` / `HUAWEICLOUD_SDK_SK`** (also `HUAWEI_ACCESS_KEY` / `HUAWEI_SECRET_KEY`) — or the `--cli-access-key` / `--cli-secret-key` parameters. **Recommended**: prefer `hcloud configure` (`~/.hcloud/config.json`) for persistent credentials; env vars or `--cli-access-key`/`--cli-secret-key` are valid alternatives.

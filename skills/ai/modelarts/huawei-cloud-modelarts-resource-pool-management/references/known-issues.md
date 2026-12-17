@@ -1,6 +1,6 @@
 # Known Issues and Workarounds
 
-> Documented issues encountered during **real API testing** of all 53 resource pool operations.
+> Documented issues encountered during **real API testing** of all 53 resource pool CLI operations. Model/image warm-up notes (6 ops) are based on the official API definition and hcloud `PatchNodeConfig` schema.
 > Every issue below was discovered through hands-on testing and verified with a workaround.
 > **Read this file BEFORE executing any write operation** to avoid repeating known mistakes.
 
@@ -361,3 +361,29 @@ is_locked = bool(lock_action)  # Non-empty means locked
 8. **BatchResetPoolNodes**: `rollingConfig.strategy` has no valid value for VM pools (feature may not be enabled).
 9. **BatchResizePoolNodes**: Only supports hyperinstance scaling, not regular VM nodes.
 10. **CreateNodePool**: count must be ≥ 1; maxCount must be ≤ count; billing annotation required when count > 0.
+
+---
+
+## Model & Image Warm-up (模型预热 / 镜像预热)
+
+> 以下基于官方 API 定义与 hcloud `PatchNodeConfig` schema（非本地真机复测）。经 `scripts/pool_warmup_api.py`（raw REST）或 `hcloud ModelArts PatchNodeConfig` 调用。
+
+### IMG-WARMUP-01: Image warm-up requires a Dedicate pool
+- **Symptom**: `PatchPoolNodeConfig` returns `403 Forbidden` for non-dedicated pools (`Non-Dedicate pool do not support modify node config`).
+- **Cause**: backend rejects `pool.Spec.Type != PoolDedicate`.
+- **Workaround**: only configure image warm-up on **专属(Dedicate)** resource pools.
+
+### IMG-WARMUP-02: CreateWarmupTask permission needed
+- **Symptom**: PATCH node-config returns 403 when body contains `spec.configs.image_warm_up`.
+- **Cause**: backend additionally checks `workspace.CreateWarmupTask` fine-grained auth when image warm-up config is present.
+- **Workaround**: grant the warm-up permission (`modelarts:pool:createWarmupTask`, confirm exact action name in IAM console) in addition to `modelarts:pool:update`.
+
+### IMG-WARMUP-03: PATCH content-type + field constraints
+- **Content-Type MUST be** `application/merge-patch+json`.
+- `image_warm_up[].name`: 4–32 lowercase letters/digits/hyphens, start with a letter, end with letter/digit; unique within a request.
+- `image_warm_up[].image`: unique within a request (e.g. `swr.xxx.com/namespace/repository:v1.0`).
+- `image_warm_up[].type`: must be `SWR`.
+- To **delete** an image warm-up task, include its `id` (mandatory) to locate it.
+
+### CKPT-WARMUP-01: Not in hcloud CLI
+- **Note**: `ckpt-warm-up-task` operations are NOT exposed by hcloud CLI. Use the raw-REST client `scripts/pool_warmup_api.py`; update (PATCH) also needs `application/merge-patch+json`.

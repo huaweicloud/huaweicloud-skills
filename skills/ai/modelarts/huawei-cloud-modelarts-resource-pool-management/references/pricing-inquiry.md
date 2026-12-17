@@ -4,16 +4,18 @@
 
 ---
 
-## ⚠️ 重要：KooCLI 7.3.12 已不支持 BSS 服务
+## ⚠️ 重要：部分 KooCLI 7.3.12 环境/权限下 BSS 不可用
 
-官方 KooCLI **7.3.12 已移除 BSS 服务支持**，实测：
+KooCLI **7.3.12 在部分环境/权限（或服务端配置）下不提供 BSS 服务**，此时实测：
 
-```bash
+```text
 $ hcloud BSS ListOnDemandResourceRatings --cli-region=cn-north-1 ...
 [USE_ERROR]Unsupported service: BSS.
 $ echo $?
 0          # ⚠️ 错误写到 stdout，且退出码仍为 0
 ```
+
+> 在其他环境/权限下同一命令可直接返回真实价格（例如 `product_rating_results` + `amount`）。因此下面的降级路径只针对「BSS 不可用」的环境，BSS 可用时以 `scripts/query-pricing.sh` 的实际返回为准。
 
 因此：
 
@@ -262,7 +264,7 @@ Agent: 执行创建/扩容操作
 ## PatchNodePool 扩容询价流程（必须执行）
 
 > ⚠️ **强制要求**：在调用 `PatchNodePool` 增加 `spec.resources.count` 前，**必须**先完成询价并向用户展示费用。未询价直接扩容属于违规操作。
-> 若 `scripts/query-pricing.sh` 因 KooCLI 7.3.12 不支持 BSS 而退出非 0，则按上文降级路径让用户通过控制台费用中心 / API Explorer 确认单价后再继续 —— 护栏不取消，只是询价手段降级。
+> 若 `scripts/query-pricing.sh` 因当前 KooCLI 7.3.12 环境/权限下 BSS 不可用而退出非 0，则按上文降级路径让用户通过控制台费用中心 / API Explorer 确认单价后再继续 —— 护栏不取消，只是询价手段降级。
 
 ### 扩容场景识别
 
@@ -350,11 +352,11 @@ hcloud ModelArts PatchNodePool --cli-region=cn-north-4 \
 
 ### Q: CreateOrderId API 能否用于创建前询价？
 
-**不能**。`CreateOrderId` 仅对已存在的资源池生成订单，不能用于创建前的价格查询。创建前询价应使用 `scripts/query-pricing.sh`（BSS `ListOnDemandResourceRatings`）；若 KooCLI 7.3.12 下 BSS 不可用，则改用控制台费用中心 / BSS API Explorer 人工确认。
+**不能**。`CreateOrderId` 仅对已存在的资源池生成订单，不能用于创建前的价格查询。创建前询价应使用 `scripts/query-pricing.sh`（BSS `ListOnDemandResourceRatings`）；若当前 KooCLI 7.3.12 环境/权限下 BSS 不可用，则改用控制台费用中心 / BSS API Explorer 人工确认。
 
 ### Q: KooCLI 报 `[USE_ERROR]Unsupported service: BSS.` 怎么办？
 
-KooCLI 7.3.12 已不支持 BSS 服务。脚本会检测到该错误并以非 0 退出。此时**不要**把价格当作 0 元，改用以下方式人工确认：
+当前 KooCLI 7.3.12 环境/权限下未开放 BSS 服务。脚本会检测到该错误并以非 0 退出。此时**不要**把价格当作 0 元，改用以下方式人工确认：
 - 华为云控制台 → 费用中心 → 按需价格查询；
 - BSS API Explorer 调试 `ListOnDemandResourceRatings`；
 - 或安装/使用支持 BSS 的旧版 KooCLI（不推荐，版本差异可能引入其他问题）。
