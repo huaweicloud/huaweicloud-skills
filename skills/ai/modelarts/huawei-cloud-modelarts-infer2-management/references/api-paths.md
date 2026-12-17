@@ -27,7 +27,7 @@
 | `delete_infer_deployment_version` | DELETE | `/services/{service_id}/deployments/{deployment_id}/versions/{version}` | service_id, version, deployment_id | — | — |
 | `delete_infer_service_tag` | DELETE | `/modelarts-service-v2/{resource_id}/tags/delete` | resource_id | workspace_id | tags, resource_id |
 | `list_infer_api_keys` | GET | `/services/api-keys` | — | scope, service_id, name, service_name, key_id, limit, offset, workspace_id, with_user_scope | — |
-| `list_infer_cluster_flavors` | GET | `/services/flavors` | — | flavor_type, limit, offset | — |
+| `list_infer_cluster_flavors` | GET | `/services/flavors` | — | flavor_type, type, limit, offset | — |
 | `list_infer_deployment_hpa_events` | GET | `/services/{service_id}/deployments/{deployment_id}/hpa/events` | service_id, deployment_id | limit, offset, sort_key, sort_dir | — |
 | `list_infer_deployment_instances` | GET | `/services/{id}/deployments/{name}/instances` | id, name | status, limit, offset, instance_name | — |
 | `list_infer_deployment_pod_events` | GET | `/services/{id}/deployments/{deployment_name}/instances/{instance_name}/pods/{name}/events` | id, deployment_name, instance_name, name | start_time, end_time | — |
@@ -74,6 +74,7 @@
 > 预热任务绑定到**资源池**（pool_name），不是服务维度。创建/修改 body 通过 `--body-json` / `--body-file` 传入。
 
 ## 易错点
+- 规格查询 `list_infer_cluster_flavors` 支持 `type` 查询参数，取值范围仅 `MANAGED`（另支持 flavor_type / limit / offset）。
 - 扩缩容 `update_infer_deployment_scale`：PUT，body `{"count":N}`，路径变量 `deployment_name`。
 - 删除服务无单条，用 `batch_delete_infer_services`（`POST /services/delete`，body `{"service_ids":[...]}`）。
 - 创建/更新服务 `workspace_id` 放 body 顶层；GET 查询需 `X-Workspace-Id` 头 + `?workspaceId=&workspace_id=` 双参数。

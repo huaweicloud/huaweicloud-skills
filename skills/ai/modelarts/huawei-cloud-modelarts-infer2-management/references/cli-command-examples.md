@@ -40,6 +40,7 @@ python3 infer_api.py --region R --project-id PID call switch_infer_deployment_ve
 ## 事件 / 规格 / 标签 / API Key
 ```bash
 python3 infer_api.py --region R --project-id PID service-events SID --limit 20
+# list_infer_cluster_flavors: query 支持 flavor_type / type / limit / offset；type 取值范围仅 MANAGED
 python3 infer_api.py --region R --project-id PID call list_infer_cluster_flavors --query type=MANAGED --query limit=50
 python3 infer_api.py --region R --project-id PID call list_infer_service_tags --query limit=50
 python3 infer_api.py --region R --project-id PID call list_infer_api_keys --query limit=50

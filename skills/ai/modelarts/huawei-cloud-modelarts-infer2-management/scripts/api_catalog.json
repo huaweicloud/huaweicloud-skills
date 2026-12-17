@@ -741,6 +741,7 @@
     "path_params": [],
     "query_params": [
       "flavor_type",
+      "type",
       "limit",
       "offset"
     ],
