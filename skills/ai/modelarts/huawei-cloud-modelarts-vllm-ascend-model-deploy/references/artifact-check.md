@@ -53,6 +53,15 @@
 | H34 | API 节点省略 `--data-parallel-start-rank` | multi_node 校验 `start_vllm_master.sh`,pd 校验 `start_vllm_prefill.sh`/`start_vllm_decode.sh`(组内 rank 0 头实例即 API 节点;worker 豁免): 传 `--data-parallel-start-rank` 时必须由 `DP_START_RANK>0` 条件包裹经 `DP_ARGS+=(...)` 追加,禁止在 `DP_ARGS=(...)` 数组字面量内无条件传入 | vLLM ≥0.30.0 对"start_rank 已设且非 headless"的节点推断 external/hybrid LB,dp_local=1 时自动切 external LB,远端 `--headless` 引擎被拒 `RuntimeError: Remote engine N must not use --headless in external or hybrid dp lb mode` |
 | H35 | max_model_len 实测上限对照 | 提供 `--max-model-len-cap`(同模型同拓扑引擎实测上限,来源: 引擎报错 `estimated maximum model length is Z` 反推/排查表已知锚点,如 GLM-5.2-w8a8c8 TP16=30080)时,逐 vllm 承载脚本校验 `MAX_MODEL_LEN` 默认值 ≤ 上限,超出 **FAIL**(建议留余量,如 cap−1024);未提供时 PASS 并提示已有实测上限时建议提供。"剩余 KV ≥ 1GB"(H12/1.1 公式)与 max_model_len 无关——vLLM 启动硬校验要求单卡 KV cache 装下至少 1 条 max_model_len 请求,文档示例值本身也可能超实测上限(实测 GLM-5.2-w8a8c8 TP16: 剩余 KV 1.56GiB ≥ 1GB 过公式,32768 单请求需 1.69GiB≈53.4KB/token/卡,差 0.13GiB 即崩,1P1D/2P2D 均复现) | 启动即崩 `To serve at least one request with the model's max seq len (N), X GiB is needed, larger than the available KV cache memory (Y GiB)`,实例反复重启直至部署失败 |
 
+> **预热模式专项校验(强制,`MODEL_WARMUP_MODE ∈ {create, prewarmed}` 时)**: prefill/decode 的 `custom_spec` **必须**由 `scripts/compute_custom_spec.py` 计算并校验,禁止手算后直接写请求体:
+> ```bash
+> python scripts/compute_custom_spec.py --node-json <ShowPoolNode 响应.json> \
+>     --tp <TP_SIZE> --chip-model <a2|a3|a5|310p> --deploy-form <single|multi_node|pd> \
+>     --roles <单元名,逗号分隔;pd 默认 prefill,decode> \
+>     --warmup-memory-gib <预热任务 resourceRequirement.memory,如 57>
+> ```
+> 判定: **退出码 0**(含"卡余量不足 → 排队 `pending_queue`")可下发;退出码 1(余量不足以切分 / 聚合超总量 / ascend 规则不符)禁止下发;退出码 2 为参数/解析错误。计算口径: CPU/内存取节点**总量** `status.resources`,预留 **25 核 / 150 GiB**,内存再扣除**预热任务已占用内存**(`ListWorkloads` 中 `warmUpTask` 的 `resourceRequirement.memory`);卡余量 `status.availableResources.card` 仅用于排队提示。样例(8 卡 / `191450m` / `1506275Mi`、预热占 57 GiB、TP=2、A2)→ `{arch:arm64, ascend:2, card:2.0, cpu:41, memory:323576.0}`。
+
 > **说明**: H01~H10 由脚本静态检查;H11 依赖 agent 从模型文档提取的参数清单(经 `--doc-params` 传入),未提供时脚本提示"建议提供"而非 FAIL——但 skill 流程要求**必须从模型文档提取参数清单并传入**(见 SKILL.md 步骤 3.1)。**H12 为硬性检查**: ① TP_SIZE 默认值从 `ASCEND_RT_VISIBLE_DEVICES` 动态推导时直接 FAIL(根因: ModelArts 注入单卡 → TP=1 → OOM 崩溃),必须改为模型文档推荐的固定数字;② 提供 `--num-attention-heads` 时,TP 必须能被模型注意力头数整除(硬性,FAIL)——头数从模型 config.json 的 `num_attention_heads` 字段获取(如 Qwen3.8-27B=24),TP 取值必须为头数的约数且 ≤ 单节点卡数(实测头数 24 + TP=16 → vLLM 启动校验崩溃)。**H13 为硬性检查**: 针对非 single 形式(multi_node/pd);`--headless` 本身由模板 `WORKER_OPTS` 自动处理,不在检查范围,不得误报。
 
 ## 二、性能最优检查(软性,WARN 提示不阻断上传)

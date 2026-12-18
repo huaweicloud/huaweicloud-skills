@@ -109,7 +109,7 @@
 | **multi_node** 多节点 | 1(默认)或 M | **2** | master / worker | master=1, worker=N-1(N=data-parallel-size,用户选;N=2 时 master=1 + worker=1) | **强亲和=同一超节点(亲和组=N)** | ModelArts 注入 `GLOBAL_RANK_TABLE_FILE_PATH`(rank table JSON 路径)与 `POD_IP`(当前节点 IP);脚本经 `get_master_ip.py 0` 读 rank table group 0 取 master IP,与 `POD_IP` 比较判定 master/worker 角色;`DATA_PARALLEL_SIZE=N` 由脚本按方案固定填入,worker 追加 `--headless` |
 | **pd** PD 分离 | 1(默认)或 M | **3**(同一部署单元内) | routeserver / prefill / decode | routeserver count=1, prefill count=跨节点数(PP 节点数或 DP 节点数), decode count=跨节点数(DP 节点数);实例规格 npu=每实例单节点内所有并行度乘积(TP×PCP 或 TP×DCP) | 无 | **routeserver 单元: 专属池用 custom_spec card=0 替代 flavor(资源池无 0 卡预置规格),公共池用预置 CPU 规格 flavor(vcpus≥4/内存≥16GB),单元运行 RouteServer 单例(singleton/PD/pipeline,不运行 vllm serve)**;`recovery=Instance`+`termination_grace=1s` 三种形态所有推理单元共用;**同一部署单元内 3 个推理单元 cmd 各自指向专用脚本 `start_vllm_routeserver.sh`/`start_vllm_prefill.sh`/`start_vllm_decode.sh`,角色由脚本文件名区分,无需注入 `VLLM_ROLE`**(PORT 已在脚本内按角色内置默认值 routeserver=8080/prefill=8080/decode=7100) |
 
-## 三、请求体结构(顶层平铺)
+## 二、请求体结构(顶层平铺)
 
 > **⚠️ 注意**: 新版 CreateInferService 请求体是**顶层平铺结构**——**不是**旧文档的 `service.deployment.roles[]` 嵌套结构(旧结构报 400 `name/type/group_configs/runtime_config` 缺失)。正确结构: 顶层直接放 `name`/`type`/`deploy_type`/`task_type`/`workspace_id`/`group_configs[]`/`runtime_config`。**⚠️ 顶层 `workspace_id` 必填(强制,违反=报 8179)**: POST 创建请求的 `workspace_id` 放请求 body 顶层(与 `name`/`type` 同级)——**不是请求头 `X-Workspace-Id`、也不是 URL 查询参数**;实测缺失报 `400 ModelArts.8179 Resource pool does not exist or the x-infer service is disabled`(资源池实际存在且 X-Infer 已启用),body 顶层补 `workspace_id` 后创建成功。**部署超时统一 300 分钟**: 顶层必须显式设置 **`deploy_timeout_minutes: 300`**(单位分钟),禁止使用平台默认(20~60 分钟,多节点/大模型首启超时会 FAILED)。
 
@@ -128,7 +128,7 @@
       "pool_id": "<资源池ID>",  # 专属池必填;公共池删除本行(请求体无 pool_id)
       "secret_type": "agency",
       "model": {
-        "address": "obs://my-bucket/llm/model/Qwen3-8B",
+        "address": "obs://my-bucket/llm/model/Qwen3-8B/",  # OBS 目录地址必须以 / 结尾(缺尾斜杠报 ModelArts.6709)
         "mount_path": "/home/ma-user/model/",
         "source": "OBS",
         "type": "MODEL",
@@ -137,6 +137,7 @@
       },
       "count": 1,
       "schedule_strategy": "HIGH_AVAILABILITY",
+      "advanced_config": {"protocol": "HTTP", "port": 8080, "deploy_timeout_minutes": 300, "upgrade_config": {"type": "ROLLING", "rolling_update": {"max_surge": "1%", "max_unavailable": "1%"}}},  # 必填:本平台强制 advanced_config.port/protocol(缺 port 报 ModelArts.6400 must not be null)
       "unit_configs": [
         {
           "name": "routeserver",
@@ -146,7 +147,7 @@
           "cmd": "bash /home/ma-user/code/start_vllm_routeserver.sh",
           "image": {"source": "SWR", "swr_path": "swr.cn-north-4.myhuaweicloud.com/my-org/hw_rs:0.1.0"},  # RouteServer 镜像,非 vllm-ascend 镜像
           "files": [
-            {"address": "obs://my-bucket/llm/code", "mount_path": "/home/ma-user/code/", "source": "OBS", "type": "FILE", "read_only": true, "host_cache": true}
+            {"address": "obs://my-bucket/llm/code/", "mount_path": "/home/ma-user/code/", "source": "OBS", "type": "FILE", "read_only": true, "host_cache": true}
           ],
           "liveness_health": {"check_method": "EXEC", "cmd": "bash /home/ma-user/code/health_check_routeserver.sh liveness", "failure_threshold": 300, "initial_delay_seconds": 60, "period_seconds": 60, "protocol": "HTTP", "timeout_seconds": 60},
           "readiness_health": {"check_method": "EXEC", "cmd": "bash /home/ma-user/code/health_check_routeserver.sh readiness", "failure_threshold": 300, "initial_delay_seconds": 60, "period_seconds": 60, "protocol": "HTTP", "timeout_seconds": 60},
@@ -161,7 +162,7 @@
           "cmd": "bash /home/ma-user/code/start_vllm_prefill.sh",
           "image": {"source": "SWR", "swr_path": "swr.cn-north-4.myhuaweicloud.com/my-org/vllm-ascend:v0.23.0"},
           "files": [
-            {"address": "obs://my-bucket/llm/code", "mount_path": "/home/ma-user/code/", "source": "OBS", "type": "FILE", "read_only": true, "host_cache": true}
+            {"address": "obs://my-bucket/llm/code/", "mount_path": "/home/ma-user/code/", "source": "OBS", "type": "FILE", "read_only": true, "host_cache": true}
           ],
           "liveness_health": {"check_method": "EXEC", "cmd": "bash /home/ma-user/code/health_check_prefill.sh liveness", "failure_threshold": 300, "initial_delay_seconds": 60, "period_seconds": 60, "protocol": "HTTP", "timeout_seconds": 60},
           "readiness_health": {"check_method": "EXEC", "cmd": "bash /home/ma-user/code/health_check_prefill.sh readiness", "failure_threshold": 300, "initial_delay_seconds": 60, "period_seconds": 60, "protocol": "HTTP", "timeout_seconds": 60},
@@ -176,7 +177,7 @@
           "cmd": "bash /home/ma-user/code/start_vllm_decode.sh",
           "image": {"source": "SWR", "swr_path": "swr.cn-north-4.myhuaweicloud.com/my-org/vllm-ascend:v0.23.0"},
           "files": [
-            {"address": "obs://my-bucket/llm/code", "mount_path": "/home/ma-user/code/", "source": "OBS", "type": "FILE", "read_only": true, "host_cache": true}
+            {"address": "obs://my-bucket/llm/code/", "mount_path": "/home/ma-user/code/", "source": "OBS", "type": "FILE", "read_only": true, "host_cache": true}
           ],
           "liveness_health": {"check_method": "EXEC", "cmd": "bash /home/ma-user/code/health_check_decode.sh liveness", "failure_threshold": 300, "initial_delay_seconds": 60, "period_seconds": 60, "protocol": "HTTP", "timeout_seconds": 60},
           "readiness_health": {"check_method": "EXEC", "cmd": "bash /home/ma-user/code/health_check_decode.sh readiness", "failure_threshold": 300, "initial_delay_seconds": 60, "period_seconds": 60, "protocol": "HTTP", "timeout_seconds": 60},
@@ -193,6 +194,8 @@
   }
 }
 ```
+
+> **⚠️ 创建请求体自检(强制,提交前逐项核对;实测缺项必报 4xx)**: ① **OBS 目录地址一律以 `/` 结尾**(模型与 code 均如此,如 `obs://bucket/dir/`;缺尾斜杠报 `400 ModelArts.6709 Invalid obs directory url format`);② **`group_configs[].advanced_config` 必填且含 `port`/`protocol`**(本平台强制,仅给 `upgrade_config` 仍报 `400 ModelArts.6400 advanced_config.port must not be null`);③ **模型预热**: `model` 除 `source_name`(=`metadata.labels["os.modelarts/name"]`)与 `address`(=原始 MODEL_PATH)外,**必须同时带 `os_warm_up: true` 与 `file_sys: ""`**——仅传 `source_name` 时平台回显 `os_warm_up: false`、预热不生效;④ **更新配置(update_infer_service)**: 必须提供**新版本号**(如 `1.0.1`,同版本仅可改 description,否则报 `400 ModelArts.8031`);若报 `400 ModelArts.6758 Cannot choose the pool`(即使池 ACTIVE、卡空闲),说明该池原地更新不可行,**改用正确请求体新建服务**,旧服务 STOPPED 后确认删除。
 
 > **多节点结构要点(与 PD 的差异)**: 多节点(multi_node)用 **2 个 unit_configs**(master count=1 + worker count=N-1,N=data-parallel-size 用户选;`group_configs[].count=1` 单副本)。**平台把 unit_configs[].count 解释为单元内资源实例数**(非单元副本数/group 级实例数);平台不会自动注入 `NODE_RANK`/`MASTER_ADDR`/`VC_WORKER_HOSTS` 等组网变量——**start_vllm.sh/get_master_ip.py 需自带确定性主从判定**(get_master_ip.py 优先读 `MASTER_ADDR`,其次 `VC_WORKER_HOSTS` 取第一个 IP 为 master,多网卡按本机 IP 遍历比较,禁止退回 127.0.0.1 导致全部实例判为 worker)。上方 JSON 示例是 **PD 分离三单元结构**(单部署单元内 routeserver + prefill + decode 三个推理单元);multi_node 用 2 个 unit_configs(master + worker);PD 分离用 3 个 unit_configs(routeserver + prefill + decode)。
 
@@ -257,7 +260,7 @@
 
 > **获取正确结构的最可靠方法**: 查询**已部署成功的现有服务**(`show` 返回 `version.instance_groups[].unit_configs[]` 即完整参考),对照其字段构造创建请求。字段名以 API Explorer 为准。
 
-## 四、模型来源与挂载(新版,无需创建 AI 应用)
+## 三、模型来源与挂载(新版,无需创建 AI 应用)
 
 新版在线服务**不再需要先创建 AI 应用**,直接在 `roles[]` 中配置:
 
@@ -272,7 +275,7 @@
 
 **目录结构(model/ 与 code/ 同级)**: 权重目录 `obs://<bucket>/<prefix>/model/<模型目录>` 与部署脚本目录 `obs://<bucket>/<prefix>/code` 同级。code 目录(CODE_OBS_PATH)存放该形态全部启动/探针脚本(single=start_vllm.sh/health_check.sh;multi_node=start_vllm_master/worker.sh+health_check_master/worker.sh;pd=start_vllm_routeserver/prefill/decode.sh+health_check_routeserver/prefill/decode.sh)、角色识别脚本 `get_master_ip.py` 等全部部署产物,由 `scripts/upload_code_to_obs.py` 上传。
 
-## 五、探针配置(命令检查方式)
+## 四、探针配置(命令检查方式)
 
 新版在线服务推荐**执行命令检查**方式,三类探针:
 
@@ -284,7 +287,7 @@
 
 > **启动延迟(initial delay)设置 60 秒,失败次数(failureThreshold)自动设置为 300**(超时 60s、周期 60s;失败次数 300 × 周期 60s ≈ 18000s/300 分钟容忍窗口)——vLLM V1 引擎首次启动需编译 IR + 捕获 CUDAGraph,耗时可达 5~10 分钟;探针过早探测超时 → 实例被杀 → 重启 → 重新编译 → 死循环(详见常见问题排查"服务反复重启")。启动延迟 + 大失败阈值双保险,彻底规避重启循环。
 
-## 六、3 种部署形式 → 请求体映射矩阵
+## 五、3 种部署形式 → 请求体映射矩阵
 
 > **单部署单元结构**: 所有推理单元放在同一 `group_configs[0].unit_configs[]`;`group_configs[0].count`=副本数(默认 1),`unit_configs[].count`=单元内实例数(跨节点数)。
 
@@ -296,7 +299,7 @@
 
 > 详细场景决策依据见 `references/deployment-form-decision.md`。**部署形式已固定在生成的脚本中,无需也不应再传 `DEPLOY_FORM` 环境变量**。
 
-## 八、关键约束与限制
+## 六、关键约束与限制
 
 - 单个在线服务最多 **5 个部署**、最多 **10 个版本**、单个部署副本数有上限(以官方约束页为准)
 - 最大昇腾卡规模 **384 卡**;单用户最多 20 个在线服务(新版推理)
@@ -304,12 +307,16 @@
 - 跨节点 TP(multi_node)必须配置**超节点亲和组实例数=N**(实例数: 跨节点子场景 N=跨节点数,单节点多实例子场景 N=实例数),否则部署后报业务错误(参见故障排除 inference2.0-modelarts-0042)
 - 忙态流控: 单用户 120 次请求/分钟、单接口 1000 次请求/分钟
 
-## 九、常见排查
+## 七、常见排查
 
 | 现象 | 处理 |
 |------|------|
 | 创建 API 返回 401/403 | IAM Token 失效(24h)或权限不足(缺 modelarts:service:create);重新获取 Token / 确认权限 |
 | 创建 API 返回 4xx(参数错误) | `roles[]` 请求体字段名与当前 API 版本不符;在 API Explorer 生成完整请求体,用 `--raw-json` 传入 |
+| 创建 400 `ModelArts.6400 advanced_config.port must not be null` | `group_configs[].advanced_config` 必填且须含 `port`/`protocol`(见第二节骨架),仅给 `upgrade_config` 不够 |
+| 创建 400 `ModelArts.6709 Invalid obs directory url format` | OBS 目录地址必须以 `/` 结尾(模型与 code 均如此) |
+| 更新 400 `ModelArts.8031 already has version X` | `update_infer_service` 改配置须提供新版本号(如 `1.0.1`);同版本只能改 description |
+| 更新 400 `ModelArts.6758 Cannot choose the pool` | 该专属池原地更新不可行(即使池 ACTIVE、卡空闲);**改用正确请求体新建服务**,旧服务 STOPPED 后确认删除 |
 | 服务一直"部署中" | 查看实例日志,重点看模型加载是否完成、探针是否通过;`show` 轮询状态 |
 | 实例反复重启 | 探针 startup 延迟过短;确认启动延迟 60s 与失败次数 300 已配置 |
 | 启动报 CANN/驱动错误 | 镜像 tag 与资源池昇腾版本不兼容,换用匹配的镜像版本 |
@@ -319,7 +326,7 @@
 | 实例间通信失败 | DP 通信端口未放通或 master/worker 角色判定失败;核对 `--data-parallel-rpc-port`(13389)放通、`get_master_ip.py` 读 rank table 角色判定正确 |
 | pd(分离)请求 502/504 | 前置 LB 或流量权重配置错误;核对双推理单元流量权重与前置 LB 健康检查 |
 
-## 十、ModelArts 平台适配清单(从 vllm-ascend 官方脚本到 ModelArts 适配)
+## 八、ModelArts 平台适配清单(从 vllm-ascend 官方脚本到 ModelArts 适配)
 
 > vllm-ascend 官方模型适配文档给出的启动命令是为裸机/容器直跑设计的(本地路径、8000 端口、直接 CLI 参数),不能直接用于 ModelArts 在线服务部署。下表是模板填充完成后的**自检清单**(参考华为云官方最佳实践 modelarts_10_3121 section7),逐项核对模板是否符合 ModelArts 适配要求;模板已内置大部分适配点,仅需按模型文档填充环境变量与 `MODEL_ARGS` 数组。
 

@@ -6,11 +6,11 @@
 
 set -euo pipefail
 
-# 无参数时打印用法并以 0 退出（供测试执行器占位调用）
+# 无参数时打印用法并以 2 退出（缺必填参数）
 if [ $# -eq 0 ]; then
   echo "用法: pull_push_image.sh <源镜像> [--org 组织名] [--name 镜像名] [--login \"docker login -u <user> --password-stdin <domain>\"] [--tag 版本]"
   echo "示例: pull_push_image.sh quay.io/vllm/ascend:v0.23.0 --org my-org --name vllm-ascend --tag v0.23.0"
-  exit 0
+  exit 2
 fi
 
 SRC_IMAGE="${1:?用法: pull_push_image.sh <源镜像> [--org 组织名] [--name 镜像名] [--login \"docker login -u <user> --password-stdin <domain>\"] [--tag 版本]}"
