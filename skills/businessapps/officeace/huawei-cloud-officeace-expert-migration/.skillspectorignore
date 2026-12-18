@@ -1,0 +1,3 @@
+{
+  "INT002-memory-config-tamper:scripts/verify_install.py:262": "false positive: line 262 is only a comment stating that profile/model must match entries in the local model.json; verify_install.py is a strictly read-only validator with zero file-write calls and never modifies agent memory, model config or any system configuration"
+}

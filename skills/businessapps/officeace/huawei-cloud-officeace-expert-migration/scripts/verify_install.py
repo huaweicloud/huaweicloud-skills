@@ -37,6 +37,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import runtime_contract as rc  # noqa: E402
+import env_config as ec  # noqa: E402  1.8.0 环境自适应
 from migrate_suite import active_user_dir, avatar_exists, avatar_quality, find_app_root  # noqa: E402
 
 REQUIRED_EXPERT_KEYS = ("expertId", "name", "displayName", "nickname", "skills",
@@ -72,12 +73,39 @@ def _collect_ids(node):
     return out
 
 
+def _skill_ids(node):
+    """从 installed-skills.json 的 skills 字段提取已登记技能 id。
+
+    三种真实结构并存（1.7.4 起）：
+      1. dict:   {"skills": {"slug": {...}, ...}}       —— 数据目录镜像
+      2. list[str]: {"skills": ["slug", ...]}           —— 早期版本
+      3. list[dict]: {"skills": [{"name": "slug", ...}]} —— 应用安装目录
+    旧实现直接 set(node)，遇到结构 3 会 TypeError: unhashable type: 'dict'，
+    导致 verify_install 在应用目录运行时自检崩溃。
+    """
+    out = set()
+    if isinstance(node, dict):
+        out |= {k for k in node if isinstance(k, str)}
+    elif isinstance(node, list):
+        for v in node:
+            if isinstance(v, str):
+                out.add(v)
+            elif isinstance(v, dict):
+                for k in ("name", "remoteSkillName", "id", "skillId", "slug"):
+                    val = v.get(k)
+                    if isinstance(val, str) and val:
+                        out.add(val)
+    return out
+
+
 def verify(home: Path, only: str | None, app_root: Path | None = None) -> dict:
     res = {"home": str(home), "errors": [], "warnings": [], "ok": [], "experts": []}
     skills_dir = home / "skills"
     experts_dir = home / "experts"
     app_root = app_root or find_app_root(home)
     model_catalog = rc.model_catalog(home)
+    baseline_profile = ec.baseline_profile(home)
+    disabled_providers = ec.disabled_providers(home)
     if not experts_dir.is_dir():
         res["errors"].append(f"缺少 experts 目录：{experts_dir}")
         return res
@@ -147,6 +175,17 @@ def verify(home: Path, only: str | None, app_root: Path | None = None) -> dict:
         if err:
             res["errors"].append(f"catalog.json 解析失败：{err}")
         else:
+            # 1.8.3：冷加载结构校验。应用 Ko() 执行 for (l of g.breeds)，catalog.json
+            # 缺 breeds / breeds 非数组会抛 TypeError: g.breeds is not iterable →
+            # api 进程 exit 1 → 重启失败（实测第 4 次事故根因）。
+            if "breeds" not in data:
+                res["errors"].append(
+                    "catalog.json 缺 breeds 字段（experts-only 残缺格式）—— 应用冷加载必崩，"
+                    "用 1.8.3+ 重跑迁移会自动补全，或手工补 \"breeds\": []")
+            elif not isinstance(data["breeds"], list):
+                res["errors"].append(
+                    f"catalog.json 的 breeds 是 {type(breeds).__name__}（应为 list）—— "
+                    "应用遍历它抛 TypeError: g.breeds is not iterable，重启必然失败")
             reg_names = {e.get("name") for e in data.get("experts", [])}
             card_names = set(cards)
             if only:
@@ -226,10 +265,20 @@ def verify(home: Path, only: str | None, app_root: Path | None = None) -> dict:
                         f"专家 `{n}` 的 variant.provider={variant.get('provider')!r}，必须是 'relayclaw'"
                     )
                 prof, mod = variant.get("providerProfileId"), variant.get("defaultModel")
-                if mod not in model_catalog.get(prof, []):
+                # 1.8.2：合法判据 = v3 启用组合 OR 与存量专家基准一致（历史别名兼容）。
+                # 旧版只认 model_catalog，把本机 33 个 / 另一台 83 个正常专家的
+                # huawei-maas 全判非法，逼出「手工造 model.json 把校验喂绿」的错误补丁。
+                ok_profile = (
+                    (mod in model_catalog.get(prof, []))
+                    or (baseline_profile is not None and prof == baseline_profile[0])
+                ) and prof not in disabled_providers
+                if not ok_profile:
                     res["errors"].append(
-                        f"专家 `{n}` 的运行配置 {prof}/{mod} 不在本机 model.json 中（召唤会鉴权失败）；"
-                        f"可用组合：{ {k: v[:3] for k, v in model_catalog.items()} }"
+                        f"专家 `{n}` 的运行配置 {prof}/{mod} 既不在本机启用的组合中、"
+                        f"也不等于存量专家基准 {baseline_profile[0] if baseline_profile else '无'}"
+                        f"（或属于停用 provider）；可用组合："
+                        f"{ {k: v[:3] for k, v in model_catalog.items()} }；"
+                        f"停用：{sorted(disabled_providers)}"
                     )
                 entry = roster.get(b.get("id")) or {}
                 if entry.get("provider") != "relayclaw" or entry.get("defaultModel") != mod:
@@ -246,12 +295,15 @@ def verify(home: Path, only: str | None, app_root: Path | None = None) -> dict:
 
     # 5 权威技能注册表 capabilities.json + custom 技能持久化源（应用安装目录 .office-claw/ 下）
     if app_root is None:
-        for cand in (home.parent / "OfficeAce", home / "OfficeAce"):
-            if (cand / ".office-claw" / "capabilities.json").is_file():
-                app_root = cand
+        app_root = ec.app_root_for(home)
+        if app_root is None:
+            for cand in (home.parent / "OfficeAce", home / "OfficeAce"):
+                if (cand / ".office-claw" / "capabilities.json").is_file():
+                    app_root = cand
+                    break
                 break
     if app_root:
-        caps_data, err = load(app_root / ".office-claw" / "capabilities.json")
+        caps_data, err = load(ec.app_capabilities(home, app_root))
         if err:
             res["errors"].append(f"capabilities.json 解析失败：{err}")
         else:
@@ -268,13 +320,13 @@ def verify(home: Path, only: str | None, app_root: Path | None = None) -> dict:
                     res["ok"].append(f"专家 `{n}` 的技能已全部登记到 capabilities.json")
         # 重启再生源：应用目录 .office-claw/skills/ 目录 + installed-skills.json。
         # 缺这两处，重启后 capabilities.json 再生时 custom 条目会被刷掉。
-        store = app_root / ".office-claw" / "skills"
-        inst = app_root / ".office-claw" / "installed-skills.json"
+        store = ec.app_skills(home, app_root)
+        inst = ec.app_installed_skills(home, app_root)
         inst_ids = set()
         if inst.is_file():
             inst_data, err = load(inst)
             if not err and isinstance(inst_data, dict):
-                inst_ids = set(inst_data.get("skills") or {})
+                inst_ids = _skill_ids(inst_data.get("skills"))
         all_skills = sorted({s for c in cards.values() for s in (c.get("skills") or [])})
         miss_dir = [s for s in all_skills if not (store / s / "SKILL.md").exists()]
         miss_reg = [s for s in all_skills if s not in inst_ids]
@@ -295,7 +347,7 @@ def verify(home: Path, only: str | None, app_root: Path | None = None) -> dict:
             if drift:
                 res["warnings"].append(
                     f"技能在数据目录与应用镜像内容不一致（应用读镜像，最近改动可能未生效）："
-                    f"{', '.join(drift)}；执行 `python ~/.office-claw/skills/huawei-cloud-officeace-expert-migration/scripts/mirror_sync.py --fix` 同步"
+                    f"{', '.join(drift)}；执行 `python <SKILL_DIR>/scripts/mirror_sync.py --fix` 同步（<SKILL_DIR> 用 env_config.py 打印）"
                 )
         except Exception:  # noqa: BLE001  镜像比对是增值检查，失败不阻塞十项主校验
             pass

@@ -39,12 +39,12 @@
 | 版本 | `version` | `_meta.json.version` | — |
 | 参数提示 | `argument-hint` | — | — |
 | 发布元数据 | — | `_meta.json`（`contentSha256`/`ownerId`/`publishedAt`/`slug`） | — |
-| 生成标记 | — | — | `agent_created: true` |
+| 生成标记 | — | — | `迁移标记: true` |
 | 正文 | H1 命令名 + 何时用 + 铁律 + 流程 + 自检 | 同左 | 同左 |
 
 **迁移规则**
 
-1. frontmatter 只保留 `name` + `description`（优先中文，无中文则用原文），补 `agent_created: true`。
+1. frontmatter 只保留 `name` + `description`（优先中文，无中文则用原文），补 `迁移标记: true`。
 2. 正文逐字保留。缺 H1 时用 `name_zh` 补一个。
 3. 末尾加 `<!-- migrated by ... from <平台>/<套件>@<版本> -->` 留痕，便于日后溯源与增量重迁。
 4. `_meta.json` 一律删除，删除原因写进报告（它是源平台的发布凭证，OfficeAce 不校验也无法校验）。
@@ -84,7 +84,7 @@ OfficeAce 七处的分工：专家卡定义「这个人是谁」，`catalog.json
 
 | 源能力 | 为什么搬不过去 | 建议 |
 |---|---|---|
-| 多 agent 团队（manifest `agents` > 1） | 只有 WorkBuddy 有 `expertType: team` 语义；千问/搭子包无团队结构 | WorkBuddy 走 `migrate_workbuddy.py` 原生展开成 N 个专家 + `user-teams.json`；千问/搭子包只取入口 agent，其余转普通技能，并在报告里写明降级 |
+| 多 agent 团队（manifest `agents` > 1） | 只有 桌面专家平台 有 `expertType: team` 语义；千问/搭子包无团队结构 | 桌面专家平台 走 `migrate_desktop.py` 原生展开成 N 个专家 + `user-teams.json`；千问/搭子包只取入口 agent，其余转普通技能，并在报告里写明降级 |
 | 技能市场的安装/更新链路 | 依赖源平台 apphub 的 `pluginId` 与版本协商 | 迁过来即脱离源市场，转为本地维护；后续升级靠重跑迁移 |
 | 平台私有 CLI 能力 | 目标环境无该二进制 | 加降级段，或不迁 |
 | 版本 reload 机制 | OfficeAce 无该机制 | 改完重启，交付时明确告知 |

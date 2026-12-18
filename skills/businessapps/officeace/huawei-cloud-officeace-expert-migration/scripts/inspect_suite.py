@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """识别一个专家套件包属于哪个平台，并打印结构清单（只读，不改任何文件）。
 
-用途：识别专家套件包所属平台（qwenwork/dumate/workbuddy/officeace）并输出结构清单。
+用途：识别专家套件包所属平台（qwenwork/dumate/desktop/officeace）并输出结构清单。
 参数：位置参数 <套件目录>；--json 以 JSON 格式输出。
 返回值：退出码 0=识别成功，1=无法识别或目录不存在。
 
@@ -13,7 +13,7 @@
     .qwenwork-plugin/plugin.json  → qwenwork（千问办公，新格式）
     .qoder-plugin/plugin.json     → qwenwork（千问办公，旧格式，仍被支持）
     .claude-plugin/plugin.json    → dumate（百度搭子）
-    .codebuddy-plugin/plugin.json → workbuddy（WorkBuddy 专家包/专家团，建议用 migrate_workbuddy.py）
+    .codebuddy-plugin/plugin.json → desktop（桌面专家平台 专家包/专家团，建议用 migrate_desktop.py）
     ~/.office-claw 结构            → officeace（已是目标格式）
 """
 
@@ -28,7 +28,7 @@ MANIFESTS = {
     ".qwenwork-plugin/plugin.json": "qwenwork",
     ".qoder-plugin/plugin.json": "qwenwork",
     ".claude-plugin/plugin.json": "dumate",
-    ".codebuddy-plugin/plugin.json": "workbuddy",
+    ".codebuddy-plugin/plugin.json": "desktop",
 }
 
 
@@ -140,14 +140,12 @@ def to_text(info: dict) -> str:
             f"名称     : {m.get('name', '')}",
             f"显示名   : {m.get('displayNameCn') or _zh(m.get('displayName'), '')}",
             f"版本     : {m.get('version', '')}",
-            # P1（2026-11 评审）：description 允许是多语言 dict，直接 [:120] 切片会 TypeError；
-            # 复用 _zh() 兜底取字符串再截断
-            f"描述     : {str(m.get('descriptionZh') or _zh(m.get('displayDescription'), '') or _zh(m.get('description'), ''))[:120]}",
+            f"描述     : {(m.get('descriptionZh') or _zh(m.get('displayDescription'), '') or m.get('description', ''))[:120]}",
         ]
         agents = m.get("agents") or []
         if m.get("expertType"):
             lines.append(f"包类型   : {m['expertType']}"
-                         + ("（专家团，建议 migrate_workbuddy.py）" if m["expertType"] == "team" else ""))
+                         + ("（专家团，建议 migrate_desktop.py）" if m["expertType"] == "team" else ""))
         if agents:
             if isinstance(agents[0], dict):
                 a = agents[0]

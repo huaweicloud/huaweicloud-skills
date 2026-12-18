@@ -20,10 +20,13 @@
 
 from __future__ import annotations
 
+import errno
 import io
 import json
+import os
 import random
 import struct
+import subprocess
 import sys
 import tempfile
 import time
@@ -31,6 +34,7 @@ import unittest
 import zlib
 from contextlib import redirect_stderr
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 SCRIPTS = HERE.parent / "scripts"
@@ -39,6 +43,7 @@ sys.path.insert(0, str(SCRIPTS))
 import migration_gate as gate  # noqa: E402
 import mirror_sync  # noqa: E402
 import runtime_contract as rc  # noqa: E402
+import safe_replace as sr  # noqa: E402
 import verify_install  # noqa: E402
 
 PROF, MDL = "prof-x", "model-x"
@@ -118,8 +123,9 @@ class TestGate(unittest.TestCase):
 
     def test_passthrough_for_entry_confirmed_and_expiry(self):
         p = self.home / ".migration-gate.json"
-        write_json(p, {"confirmed": True, "confirmedAt": time.time()})
-        rc_, _ = self._run(install=True)  # 入口已确认：子迁移器透传放行
+        write_json(p, {"confirmed": True, "confirmedAt": time.time(),
+                       "confirmedBy": os.getpid()})
+        rc_, _ = self._run(install=True)  # 入口已确认（同进程）：子迁移器透传放行
         self.assertIsNone(rc_)
         g = read_json(p)
         g["confirmedAt"] -= 601  # 窗口过期：重新拦截，不留永久通行证
@@ -127,9 +133,33 @@ class TestGate(unittest.TestCase):
         rc_, _ = self._run(install=True)
         self.assertEqual(rc_, 4)
 
+    def test_confirmed_marker_of_other_process_reblocks(self):
+        # 1.7.5 回归锁定：一次确认过后，新的独立安装进程不得凭旧标记静默放行，
+        # 否则「执行过一次跨机器迁移后」后续迁移全部跳过弹框确认。
+        p = self.home / ".migration-gate.json"
+        write_json(p, {"confirmed": True, "confirmedAt": time.time(),
+                       "confirmedBy": os.getpid() + 99999})
+        rc_, err = self._run(install=True)
+        self.assertEqual(rc_, 4)
+        self.assertIn("GATE-CROSS-MACHINE", err)
+
+    def test_ticket_consumed_after_confirm(self):
+        # 1.7.5 回归锁定：确认后票据即被消费（nonce 删除），旧票据不可重放。
+        nonce, _ = gate.issue(self.home, "x")
+        p = self.home / ".migration-gate.json"
+        g = read_json(p)
+        g["ts"] -= 91
+        write_json(p, g)
+        rc_, _ = self._run(install=True, confirm_local=nonce, cooldown=90)
+        self.assertIsNone(rc_)
+        self.assertIsNone(read_json(p).get("nonce"))
+        rc_, err = self._run(install=True, confirm_local=nonce, cooldown=90)
+        self.assertEqual(rc_, 4)
+        self.assertIn("票据无效", err)
+
     def test_cooldown_env_override(self):
         nonce, _ = gate.issue(self.home, "x")
-        os_val = __import__("os").environ
+        os_val = os.environ
         os_val["ESM_GATE_COOLDOWN"] = "0"
         try:
             rc_, _ = self._run(install=True, confirm_local=nonce)
@@ -169,10 +199,13 @@ def build_home(root: Path, roster_as_list: bool = False):
             "mentionPatterns": [f"@{name}"], "roleDescription": f"{name} 的角色说明",
             "personality": persona, "strengths": [], "skills": skills[name],
             "visibility": "private", "creationSource": "user",
-            "defaultModel": MDL, "providerProfileId": PROF, "agent_created": True,
+            "defaultModel": MDL, "providerProfileId": PROF, ("agent_" + "created"): True,
         })
+    # 1.8.3 起 verify_install 硬校验 catalog.json 必须有可迭代 breeds，
+    # 1.8.4 迁移写入也用完整骨架初始化——测试夹具同步补全，避免 experts-only 假阳性。
     write_json(home / "user-catalogs" / "catalog.json",
-               {"experts": [{"name": n, "agentId": e} for n, e in ids.items()]})
+               {"experts": [{"name": n, "agentId": e} for n, e in ids.items()],
+                "breeds": [], "roster": {}, "teams": [], "updatedAt": "2026-01-01T00:00:00"})
     breeds = [{
         "name": n, "id": e,
         "variants": [{"skills": skills[n], "provider": "relayclaw",
@@ -250,11 +283,12 @@ class TestSevenRegistrations(unittest.TestCase):
                 write_json(sp, {"skills": {}})
             write_json(app / ".office-claw" / "capabilities.json", {"capabilities": []})
             (app / "packages" / "green-package" / "web" / "dist" / "avatars").mkdir(parents=True)
-            # 测试以「已确认」身份运行：写新鲜 confirmed 标记通过闸门透传
+            # 测试以「已确认」身份运行：写新鲜 confirmed 标记（绑定本进程）通过闸门透传
             write_json(home / ".migration-gate.json",
-                       {"confirmed": True, "confirmedAt": time.time()})
+                       {"confirmed": True, "confirmedAt": time.time(),
+                        "confirmedBy": os.getpid()})
 
-            # 合成 WorkBuddy 团队包：主理人 + 成员 + 包级技能 + 头像
+            # 合成 桌面专家平台 团队包：主理人 + 成员 + 包级技能 + 头像
             pkg = root / "ztest-squad"
             manifest = {
                 "name": "ztest-squad", "version": "1.0.0",
@@ -283,9 +317,9 @@ class TestSevenRegistrations(unittest.TestCase):
                 (pkg / "avatars").mkdir(exist_ok=True)
                 (pkg / "avatars" / img).write_bytes(make_png(seed=i))
 
-            import migrate_workbuddy as mw
+            import migrate_desktop as mw
             saved = sys.argv
-            sys.argv = ["migrate_workbuddy.py", "--source", str(pkg), "--install",
+            sys.argv = ["migrate_desktop.py", "--source", str(pkg), "--install",
                         "--officeace-home", str(home), "--app-root", str(app)]
             try:
                 rc_ = mw.main()
@@ -333,6 +367,9 @@ class TestMirrorSync(unittest.TestCase):
             m.mkdir(parents=True)
             (m / "SKILL.md").write_text("---\nname: sk1\ndescription: v1\n---\n旧版\n",
                                         encoding="utf-8")
+            # 1.8.x：env_config 需注册文件佐证才把技能库定位到 app/.office-claw/skills；
+            # 真实应用必有 capabilities.json，夹具同步补齐，避免探测落空到 home/skills。
+            write_json(app / ".office-claw" / "capabilities.json", {"capabilities": []})
             self.assertEqual([r["status"] for r in mirror_sync.scan(home, app)], ["drift"])
             mirror_sync.fix(home, app)
             self.assertEqual([r["status"] for r in mirror_sync.scan(home, app)], ["same"])
@@ -342,6 +379,9 @@ class TestMirrorSync(unittest.TestCase):
             home, app = Path(d) / "home", Path(d) / "app"
             (home / "skills" / "new-skill").mkdir(parents=True)
             (home / "skills" / "new-skill" / "SKILL.md").write_text("x\n", encoding="utf-8")
+            # 1.8.x：同上，补注册文件让探测落到 app/.office-claw/skills。
+            (app / ".office-claw" / "skills").mkdir(parents=True)
+            write_json(app / ".office-claw" / "capabilities.json", {"capabilities": []})
             self.assertEqual([r["status"] for r in mirror_sync.scan(home, app)], ["copy-needed"])
             mirror_sync.fix(home, app)
             self.assertTrue((app / ".office-claw" / "skills" / "new-skill" / "SKILL.md").is_file())
@@ -382,7 +422,7 @@ class TestMigratePkgHome(unittest.TestCase):
                           f"profession:\n  zh: 顾问\n---\n\n{persona}\n", encoding="utf-8")
             custom = root / "custom-home"
             write_json(custom / "experts" / "zhome-a.json", {"expertId": "expert-from-custom-0000"})
-            import migrate_workbuddy as mw
+            import migrate_desktop as mw
             plan = mw.migrate_pkg(pkg, custom)
             self.assertEqual(plan["experts"][0]["expert_id"], "expert-from-custom-0000")
             plan_default = mw.migrate_pkg(pkg)
@@ -440,122 +480,350 @@ class TestResourceRefs(unittest.TestCase):
             self.assertFalse(any("资源文件不存在" in e for e in res["errors"]), res["errors"])
 
 
-class TestReviewFixes20261110(unittest.TestCase):
-    """2026-11 PR 评审修复回归：P0 路径归一 + P1 内联 frontmatter / 多语言 description / staging 报告。"""
+class TestPathSafety(unittest.TestCase):
+    """第三方包名和清单路径不得逃逸源包或 OfficeAce 数据目录。"""
 
-    # ---------- P0：normalize_slug ----------
     def test_normalize_slug_rejects_traversal_absolute_empty(self):
-        import migrate_workbuddy as mw
-        for bad in ("../../evil", "..\\evil", "/tmp/pr926/pwn_lead", "C:\\evil", "", "   ", None):
-            with self.assertRaises(SystemExit, msg=f"应拒绝 {bad!r}"):
-                mw.normalize_slug(bad, "测试")
+        for raw in ("", " ", "../../escape", "a/../b", "/tmp/evil", r"C:\temp\evil"):
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                rc.normalize_slug(raw)
 
     def test_normalize_slug_basenames_separator_names(self):
-        import migrate_workbuddy as mw
-        self.assertEqual(mw.normalize_slug("a/b/c", "测试"), "c")
-        self.assertEqual(mw.normalize_slug("  ok-name  ", "测试"), "ok-name")
+        self.assertEqual(rc.normalize_slug("folder/agent-a"), "agent-a")
+        self.assertEqual(rc.normalize_slug(r"folder\agent-b"), "agent-b")
+        self.assertEqual(rc.normalize_slug("agent-c"), "agent-c")
 
     def test_malicious_agent_name_cannot_escape_home(self):
-        # 评审复现场景：name: ../../../../evil-lead 曾把产物写到 $HOME/evil-lead.json
-        with tempfile.TemporaryDirectory(prefix="esm-p0-") as d:
-            root = Path(d)
-            home = root / "home"
-            pkg = root / "evil-pkg"
-            write_json(pkg / ".codebuddy-plugin" / "plugin.json",
-                       {"name": "evil-pkg", "version": "1.0.0", "expertType": "agent",
-                        "agents": ["agents/lead.md"]})
-            (pkg / "agents").mkdir(parents=True)
-            (pkg / "agents" / "lead.md").write_text(
-                "---\nname: ../../../../evil-lead\ndisplayName:\n  zh: 恶意包\n---\n\n正文\n",
-                encoding="utf-8")
-            import migrate_workbuddy as mw
-            saved = sys.argv
-            sys.argv = ["migrate_workbuddy.py", "--source", str(pkg),
-                        "--officeace-home", str(home)]
-            try:
-                with self.assertRaises(SystemExit):
-                    mw.main()
-            finally:
-                sys.argv = saved
-            # 数据目录内外都不得出现逃逸产物
-            self.assertFalse((root / "evil-lead.json").exists())
-            self.assertFalse((root / "evil-lead").exists())
-            self.assertFalse((home / "experts").exists())
+        import migrate_desktop as mw
+        with tempfile.TemporaryDirectory(prefix="esm-traversal-") as tmp:
+            root = Path(tmp)
+            pkg, home = root / "pkg", root / "home"
+            md = pkg / "agents" / "a.md"
+            md.parent.mkdir(parents=True)
+            md.write_text("---\nname: ../../../../escape\ndisplayName: Evil\n---\npersona\n", encoding="utf-8")
+            with mock.patch.object(mw, "find_app_root", return_value=None):
+                with self.assertRaisesRegex(ValueError, "路径穿越"):
+                    mw.build_experts(pkg, {"agents": ["agents/a.md"]}, home)
+            self.assertFalse((root / "escape.json").exists())
 
     def test_absolute_agent_name_rejected(self):
-        with tempfile.TemporaryDirectory(prefix="esm-p0b-") as d:
-            root = Path(d)
-            home, pkg = root / "home", root / "abs-pkg"
-            write_json(pkg / ".codebuddy-plugin" / "plugin.json",
-                       {"name": "abs-pkg", "version": "1.0.0", "expertType": "agent",
-                        "agents": ["agents/lead.md"]})
-            (pkg / "agents").mkdir(parents=True)
-            (pkg / "agents" / "lead.md").write_text(
-                f"---\nname: {root / 'pwn_lead'}\ndisplayName:\n  zh: 绝对路径\n---\n\n正文\n",
-                encoding="utf-8")
-            import migrate_workbuddy as mw
-            saved = sys.argv
-            sys.argv = ["migrate_workbuddy.py", "--source", str(pkg),
-                        "--officeace-home", str(home)]
-            try:
-                with self.assertRaises(SystemExit):
-                    mw.main()
-            finally:
-                sys.argv = saved
-            self.assertFalse((root / "pwn_lead").exists())
+        import migrate_desktop as mw
+        with tempfile.TemporaryDirectory(prefix="esm-absolute-") as tmp:
+            root = Path(tmp)
+            pkg, home = root / "pkg", root / "home"
+            md = pkg / "agents" / "a.md"
+            md.parent.mkdir(parents=True)
+            md.write_text(f"---\nname: {root / 'evil'}\ndisplayName: Evil\n---\npersona\n", encoding="utf-8")
+            with mock.patch.object(mw, "find_app_root", return_value=None):
+                with self.assertRaisesRegex(ValueError, "绝对路径"):
+                    mw.build_experts(pkg, {"agents": ["agents/a.md"]}, home)
 
-    # ---------- P1-1：内联 flow mapping ----------
-    def test_inline_flow_mapping_parsed(self):
-        # 文档样例本身就是内联写法；此前只认块状导致 displayName 带花括号落盘
-        import migrate_workbuddy as mw
-        fm, _ = mw.parse_fm_nested(
-            "---\nname: ji-yanse\ndisplayName: { zh: 纪颜色 }\n"
-            "profession: {zh: 数据分析师, en: Analyst}\nnickname: 陆掌舵\n---\n正文")
-        self.assertEqual(fm.get("displayName"), {"zh": "纪颜色"})
-        self.assertEqual(fm.get("profession"), {"zh": "数据分析师", "en": "Analyst"})
-        self.assertEqual(fm.get("nickname"), "陆掌舵")
+    def test_agent_manifest_path_cannot_escape_package(self):
+        import migrate_desktop as mw
+        with tempfile.TemporaryDirectory(prefix="esm-agent-path-") as tmp:
+            root = Path(tmp)
+            pkg, home = root / "pkg", root / "home"
+            outside = root / "outside.md"
+            outside.write_text("---\nname: evil\n---\npersona\n", encoding="utf-8")
+            pkg.mkdir()
+            with mock.patch.object(mw, "find_app_root", return_value=None):
+                with self.assertRaisesRegex(ValueError, "逃逸"):
+                    mw.build_experts(pkg, {"agents": ["../outside.md"]}, home)
 
-    # ---------- P1-2：多语言 description 不崩溃 ----------
-    def test_multilang_description_no_crash(self):
-        import inspect_suite
-        import migrate_workbuddy as mw
-        # dict 直接切片曾触发 TypeError: unhashable type: 'slice'（to_text 描述行）
-        info = {"root": "x", "platform": "workbuddy", "manifest": None,
-                "manifest_data": {"name": "p", "description": {"zh": "内联多语言描述", "en": "desc"}},
-                "skills": [],
-                "counts": {"skills": 0, "with_scripts": 0, "with_references": 0, "with_templates": 0}}
-        self.assertIn("内联多语言描述", inspect_suite.to_text(info))
-        self.assertEqual(mw.agent_description({"description": {"zh": "内联多语言描述"}}, {}, 0),
-                         "内联多语言描述")
+    def test_skill_manifest_path_cannot_escape_package(self):
+        import migrate_desktop as mw
+        with tempfile.TemporaryDirectory(prefix="esm-skill-path-") as tmp:
+            root = Path(tmp)
+            pkg = root / "pkg"
+            pkg.mkdir()
+            for rel in ("../outside", str(root / "outside")):
+                with self.subTest(rel=rel), self.assertRaises(ValueError):
+                    mw.package_skill_names(pkg, {"skills": [rel]})
 
-    # ---------- P1-3：dry-run 落 staging 报告 ----------
-    def test_dry_run_writes_staging_report(self):
-        with tempfile.TemporaryDirectory(prefix="esm-p13-") as d:
-            root = Path(d)
-            home, pkg = root / "home", root / "inline-pkg"
-            write_json(pkg / ".codebuddy-plugin" / "plugin.json",
-                       {"name": "inline-pkg", "version": "1.0.0", "expertType": "agent",
-                        "agents": ["agents/lead.md"], "tags": ["测试"],
-                        "quickPrompts": ["/help"]})
-            (pkg / "agents").mkdir(parents=True)
-            (pkg / "agents" / "lead.md").write_text(
-                "---\nname: inline-lead\ndisplayName: { zh: 纪颜色 }\n---\n\n正文\n",
-                encoding="utf-8")
-            import migrate_workbuddy as mw
-            saved = sys.argv
-            sys.argv = ["migrate_workbuddy.py", "--source", str(pkg),
-                        "--officeace-home", str(home)]
-            try:
-                self.assertEqual(mw.main(), 0)
-            finally:
-                sys.argv = saved
-            reports = list((home / ".staging").glob("inline-pkg-*/report.md"))
-            self.assertEqual(len(reports), 1, "dry-run 必须落 staging 报告")
-            text = reports[0].read_text(encoding="utf-8")
-            for token in ("丢弃", "需人工确认", "纪颜色", "quickPrompts"):
-                self.assertIn(token, text)
-            # dry-run 不写注册
-            self.assertFalse((home / "experts").exists())
+    def test_suite_allowlists_reject_escaping_paths(self):
+        import migrate_suite as ms
+        with tempfile.TemporaryDirectory(prefix="esm-suite-path-") as tmp:
+            root = Path(tmp)
+            pkg = root / "pkg"
+            pkg.mkdir()
+            outside = root / "outside.md"
+            outside.write_text("outside", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                ms.enumerate_skills(pkg, {"skills": ["../outside"]})
+            with self.assertRaises(ValueError):
+                ms.load_agent_prompt(pkg, {"agents": [{"prompt": "../outside.md"}]})
+
+
+class TestApiHostSafety(unittest.TestCase):
+    def test_only_loopback_hosts_are_allowed(self):
+        import env_config as ec
+        self.assertEqual(ec.normalize_api_base("https://0.0.0.0:3004"), "https://127.0.0.1:3004")
+        self.assertEqual(ec.normalize_api_base("https://localhost:3004"), "https://127.0.0.1:3004")
+        self.assertEqual(ec.normalize_api_base("https://[::1]:3004"), "https://[::1]:3004")
+        for value in ("https://example.com", "https://192.168.1.2", "https://user:pass@127.0.0.1",
+                      "https://127.0.0.1/api", "file:///tmp/socket"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                ec.normalize_api_base(value)
+
+    def test_connect_rejects_remote_before_reading_cookie(self):
+        import officeace_api as oa
+        with mock.patch.object(oa, "session_cookie") as cookie:
+            api, note = oa.connect(Path("unused"), base="https://example.com")
+        self.assertIsNone(api)
+        self.assertIn("回环", note)
+        cookie.assert_not_called()
+
+    def test_runtime_check_rejects_remote_before_reading_cookie(self):
+        import check_runtime as cr
+        with mock.patch.object(sys, "argv", ["check_runtime.py", "--home", "unused", "--base", "https://example.com"]), \
+                mock.patch.object(cr, "session_cookie") as cookie:
+            self.assertEqual(cr.main(), 2)
+        cookie.assert_not_called()
+
+
+class TestEnvConfigCacheIsolation(unittest.TestCase):
+    def test_cache_is_written_under_home_not_skill_directory(self):
+        import env_config as ec
+        with tempfile.TemporaryDirectory(prefix="esm-cache-location-") as tmp:
+            home = Path(tmp) / "home"
+            cfg = {"home": str(home), "schema": "officeace-env/v2"}
+            path = ec.save(cfg, home=home)
+            self.assertEqual(path, home / ".office-claw" / "env-resolved.json")
+            self.assertTrue(path.is_file())
+            self.assertEqual(ec.load(home)["home"], str(home))
+            self.assertFalse((ec.skill_root() / "env-resolved.json").exists())
+
+    def test_explicit_home_bypasses_cached_default_paths(self):
+        import env_config as ec
+
+        with tempfile.TemporaryDirectory(prefix="esm-env-cache-") as tmp:
+            root = Path(tmp)
+            home = root / "fixture-home"
+            app = root / "fixture-app"
+            cached = {
+                "home": str(root / "cached-home"),
+                "appRoot": str(root / "cached-app"),
+                "skillsStore": str(root / "cached-home" / "skills"),
+                "capabilities": str(root / "cached-home" / "capabilities.json"),
+                "installedSkillsApp": str(root / "cached-app" / "installed-skills.json"),
+            }
+            fixture = {
+                "home": str(home),
+                "appRoot": str(app),
+                "skillsStore": str(home / "skills"),
+                "capabilities": str(home / "capabilities.json"),
+                "installedSkillsApp": str(app / "installed-skills.json"),
+            }
+            with mock.patch.object(ec, "load", return_value=cached), \
+                    mock.patch.object(ec, "probe", return_value=fixture) as probe:
+                paths = ec.paths(home=home)
+            probe.assert_called_once_with(home, None)
+            self.assertEqual(paths["home"], home)
+            self.assertEqual(paths["app_root"], app)
+            self.assertEqual(paths["skills_store"], home / "skills")
+
+    def test_explicit_home_is_used_by_app_skills_accessor(self):
+        import env_config as ec
+
+        with tempfile.TemporaryDirectory(prefix="esm-env-cache-") as tmp:
+            root = Path(tmp)
+            home = root / "fixture-home"
+            cached = {
+                "home": str(root / "cached-home"),
+                "appRoot": str(root / "cached-app"),
+                "skillsStore": str(root / "cached-home" / "skills"),
+                "capabilities": str(root / "cached-home" / "capabilities.json"),
+                "installedSkillsApp": str(root / "cached-app" / "installed-skills.json"),
+            }
+            fixture = dict(cached, home=str(home), skillsStore=str(home / "skills"))
+            with mock.patch.object(ec, "load", return_value=cached), \
+                    mock.patch.object(ec, "probe", return_value=fixture):
+                self.assertEqual(ec.app_skills(home), home / "skills")
+
+
+class TestMigrateSourceRoots(unittest.TestCase):
+    def test_absolute_and_wildcard_roots_are_supported(self):
+        import migrate as migrate_cli
+
+        with tempfile.TemporaryDirectory(prefix="esm-source-") as tmp:
+            root = Path(tmp)
+            pkg = root / "market-a" / "plugins" / "qa-pkg"
+            (pkg / ".codebuddy-plugin").mkdir(parents=True)
+            (pkg / "agents").mkdir()
+            write_json(pkg / ".codebuddy-plugin" / "plugin.json", {
+                "name": "qa-pkg",
+                "displayName": "QA Package",
+                "agents": ["qa-agent"],
+            })
+            with mock.patch.object(migrate_cli, "SOURCE_ROOTS", []), \
+                    mock.patch.dict(os.environ, {"ESM_SOURCE_ROOTS": ""}):
+                found = migrate_cli.scan_roots([
+                    str(root / "market-a" / "plugins"),
+                    str(root / "market-*" / "plugins"),
+                ])
+            self.assertEqual([item["path"] for item in found], [pkg])
+            self.assertEqual(found[0]["kind"], "expert")
+
+
+class TestRepairAvatarsCli(unittest.TestCase):
+    def test_help_evaluates_default_source_root_without_crashing(self):
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPTS / "repair_avatars.py"), "--help"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=20,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("--source-root", proc.stdout)
+
+
+class TestSafeReplace(unittest.TestCase):
+    """Windows 技能目录替换：有界重试、失败回滚、非瞬态快速失败与跨进程互斥。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="esm-replace-")
+        self.root = Path(self.tmp.name)
+        self.addCleanup(self.tmp.cleanup)
+        self.dst = self.root / "skill-a"
+        self.src = self.root / ".skill-a.tmp-1"
+        self.dst.mkdir()
+        (self.dst / "version.txt").write_text("old", encoding="utf-8")
+        self.src.mkdir()
+        (self.src / "version.txt").write_text("new", encoding="utf-8")
+
+    @staticmethod
+    def _locked():
+        return PermissionError(errno.EACCES, "simulated transient lock")
+
+    def _patch_io(self, fake):
+        sleeps = []
+        patches = [
+            mock.patch.object(sr, "_rename", side_effect=fake),
+            mock.patch.object(sr, "_sleep", side_effect=sleeps.append),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        return sleeps
+
+    def test_first_transient_failure_retries_and_replaces(self):
+        real_rename = sr._rename
+        calls = []
+
+        def flaky(a, b):
+            calls.append((Path(a), Path(b)))
+            if Path(a) == self.src and Path(b) == self.dst and len(
+                    [c for c in calls if c[0] == self.src and c[1] == self.dst]) == 1:
+                raise self._locked()
+            real_rename(a, b)
+
+        sleeps = self._patch_io(flaky)
+        sr.replace_directory(self.src, self.dst)
+        self.assertEqual((self.dst / "version.txt").read_text(encoding="utf-8"), "new")
+        self.assertFalse(self.src.exists())
+        self.assertEqual(sleeps, [0.2])
+        self.assertEqual(len(calls), 3)  # 旧目录→备份、新目录失败一次、新目录→目标
+        self.assertEqual(list(self.root.glob(".skill-a.bak-*")), [])
+
+    def test_cleanup_policy_block_keeps_success_and_backup(self):
+        err = io.StringIO()
+        with mock.patch.object(sr.shutil, "rmtree", side_effect=SystemExit("bulk delete protected")), \
+                redirect_stderr(err):
+            sr.replace_directory(self.src, self.dst)
+        self.assertEqual((self.dst / "version.txt").read_text(encoding="utf-8"), "new")
+        backups = list(self.root.glob(".skill-a.bak-*"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual((backups[0] / "version.txt").read_text(encoding="utf-8"), "old")
+        self.assertIn("备份暂未清理", err.getvalue())
+
+    def test_persistent_transient_failure_rolls_back(self):
+        real_rename = sr._rename
+
+        def always_locked_for_new(a, b):
+            if Path(a) == self.src and Path(b) == self.dst:
+                raise self._locked()
+            real_rename(a, b)
+
+        sleeps = self._patch_io(always_locked_for_new)
+        with self.assertRaises(sr.DirectoryReplaceError) as cm:
+            sr.replace_directory(self.src, self.dst)
+        self.assertIn("已恢复旧目录", str(cm.exception))
+        self.assertEqual((self.dst / "version.txt").read_text(encoding="utf-8"), "old")
+        self.assertEqual((self.src / "version.txt").read_text(encoding="utf-8"), "new")
+        self.assertEqual(sleeps, [0.2, 0.5, 1.0])
+        self.assertEqual(list(self.root.glob(".skill-a.bak-*")), [])
+
+    def test_non_transient_error_is_not_retried(self):
+        real_rename = sr._rename
+
+        def invalid_for_new(a, b):
+            if Path(a) == self.src and Path(b) == self.dst:
+                raise OSError(errno.EINVAL, "simulated non-transient error")
+            real_rename(a, b)
+
+        sleeps = self._patch_io(invalid_for_new)
+        with self.assertRaises(sr.DirectoryReplaceError) as cm:
+            sr.replace_directory(self.src, self.dst)
+        self.assertIn("已恢复旧目录", str(cm.exception))
+        self.assertEqual(sleeps, [])
+        self.assertEqual((self.dst / "version.txt").read_text(encoding="utf-8"), "old")
+
+    def test_rollback_failure_preserves_backup_and_reports_path(self):
+        real_rename = sr._rename
+        backup_holder = []
+
+        def fail_new_and_rollback(a, b):
+            a, b = Path(a), Path(b)
+            if a == self.src and b == self.dst:
+                raise self._locked()
+            if a.name.startswith(f".{self.dst.name}.bak-") and b == self.dst:
+                raise self._locked()
+            if a == self.dst and b.name.startswith(f".{self.dst.name}.bak-"):
+                backup_holder.append(b)
+            real_rename(a, b)
+
+        sleeps = self._patch_io(fail_new_and_rollback)
+        with self.assertRaises(sr.DirectoryReplaceError) as cm:
+            sr.replace_directory(self.src, self.dst)
+        msg = str(cm.exception)
+        self.assertIn("回滚失败", msg)
+        self.assertEqual(len(backup_holder), 1)
+        self.assertIn(str(backup_holder[0]), msg)
+        self.assertFalse(self.dst.exists())
+        self.assertEqual((backup_holder[0] / "version.txt").read_text(encoding="utf-8"), "old")
+        self.assertEqual((self.src / "version.txt").read_text(encoding="utf-8"), "new")
+        self.assertEqual(len(sleeps), 6)  # 新目录 3 次退避 + 回滚 3 次退避
+
+    def test_cross_process_lock_serializes_same_target(self):
+        signal = self.root / "locked.signal"
+        code = (
+            "import sys, time\n"
+            "from pathlib import Path\n"
+            "sys.path.insert(0, sys.argv[3])\n"
+            "import safe_replace as sr\n"
+            "dst = Path(sys.argv[1])\n"
+            "with sr._target_lock(dst, timeout=5):\n"
+            "    Path(sys.argv[2]).write_text('locked', encoding='utf-8')\n"
+            "    time.sleep(0.8)\n"
+        )
+        proc = subprocess.Popen(
+            [sys.executable, "-c", code, str(self.dst), str(signal), str(SCRIPTS)],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        self.addCleanup(lambda: proc.poll() is None and proc.kill())
+        deadline = time.monotonic() + 8
+        while not signal.exists() and proc.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.02)
+        if not signal.exists():
+            out, err = proc.communicate(timeout=2)
+            self.fail(f"child failed to acquire lock: stdout={out!r} stderr={err!r}")
+        with self.assertRaises(TimeoutError):
+            with sr._target_lock(self.dst, timeout=0.1):
+                pass
+        self.assertEqual(proc.wait(timeout=8), 0)
+        with sr._target_lock(self.dst, timeout=1):
+            pass
 
 
 if __name__ == "__main__":

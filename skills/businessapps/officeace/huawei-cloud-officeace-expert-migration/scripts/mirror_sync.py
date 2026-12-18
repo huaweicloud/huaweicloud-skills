@@ -32,6 +32,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import env_config as ec  # noqa: E402  1.8.0 环境自适应
 from migrate_suite import find_app_root  # noqa: E402
 
 
@@ -80,8 +81,8 @@ def diff_slug(src: Path, dst: Path) -> dict:
 def scan(home: Path, app_root: Path | None, slugs: list[str] | None = None,
          reverse: bool = False) -> list[dict]:
     """扫描漂移。返回每个技能一条记录：slug / status / detail。"""
-    user_skills = home / "skills"
-    app_skills = (app_root / ".office-claw" / "skills") if app_root else None
+    user_skills = ec.home_skills(home, app_root)
+    app_skills = ec.app_skills(home, app_root) if app_root else None
     names = sorted(p.name for p in user_skills.iterdir() if p.is_dir()) \
         if (user_skills.is_dir() and not slugs) else (slugs or [])
     out: list[dict] = []
@@ -111,8 +112,8 @@ def fix(home: Path, app_root: Path | None, slugs: list[str] | None = None,
         reverse: bool = False) -> list[dict]:
     """把漂移技能按方向复制对齐。返回与 scan 同构的结果（status 变为 synced）。"""
     results = scan(home, app_root, slugs, reverse)
-    user_skills = home / "skills"
-    app_skills = (app_root / ".office-claw" / "skills") if app_root else None
+    user_skills = ec.home_skills(home, app_root)
+    app_skills = ec.app_skills(home, app_root) if app_root else None
     for r in results:
         if r["status"] in ("same", "no-app-root", "missing-in-home", "missing-in-app"):
             continue

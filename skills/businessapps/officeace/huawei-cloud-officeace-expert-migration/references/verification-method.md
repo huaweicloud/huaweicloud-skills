@@ -47,7 +47,7 @@ python scripts/migrate.py --source "<包名 / 中文名 / 关键词>"
 python scripts/inspect_suite.py <套件目录>
 ```
 
-期望：明确打出**平台名**（WorkBuddy / 千问办公 / 百度搭子）、清单路径、包类型（单专家 / team）、角色数与技能列表。
+期望：明确打出**平台名**（桌面专家平台 / 千问办公 / 百度搭子）、清单路径、包类型（单专家 / team）、角色数与技能列表。
 
 判定：平台识别与目录里实际存在的清单一致（`.codebuddy-plugin` / `.qwenwork-plugin` / `.claude-plugin`）。
 
@@ -79,7 +79,7 @@ python scripts/verify_install.py -q --app-root ~/OfficeAce   # 探测不到安�
 期望输出形如（本机实测，1.2.0 起）：
 
 ```
-OfficeAce 数据目录：C:\Users\Administrator\.office-claw
+OfficeAce 数据目录：`%USERPROFILE%\.office-claw`
   ✓ catalog.json 与 experts/ 一一对应
   ✓ 用户目录 breeds/roster 覆盖全部 18 个专家
   ✓ 26 个技能目录均已进入应用目录存储（重启再生不丢）

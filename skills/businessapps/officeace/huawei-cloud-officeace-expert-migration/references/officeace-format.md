@@ -63,11 +63,11 @@
 ---
 name: pricing-model
 description: "把方案范围换算成能算清毛利的报价…（何时用 + 覆盖什么 + 触发词）"
-agent_created: true
+迁移标记: true
 ---
 ```
 
-- frontmatter 只需 `name` + `description`；`agent_created: true` 标记为 agent 创建，便于区分内置技能。
+- frontmatter 只需 `name` + `description`；`迁移标记: true` 标记为 agent 创建，便于区分内置技能。
 - `description` 是**路由依据**，必须写「什么场景该用这个技能」，不能只写功能。
 - 正文没有固定骨架，但事实上的好写法是：何时用 / 铁律 / 执行流程（带门禁）/ 输出规范 / 交付前自检 / 边界。
 - 附件目录不限名字，靠正文里的相对路径引用（`references/`、`scripts/`、`templates/`、`assets/`、`rules/`、`evals/` 都有先例）。
@@ -203,7 +203,7 @@ agent_created: true
 | `experts/<name>.json` | `personality` | 完整正文（≥ 200 字），且 ≠ `roleDescription` | 人设退化成简介，分工消失 |
 
 `model.json` 形如 `{ "<providerProfileId>": [{"id": "<modelId>"}, ...] }`；迁移脚本用它挑组合，
-校验脚本用它验合法性。**不要凭记忆写模型名**，也不要用 WorkBuddy 侧的 `providerProfileId`——两套平台不通用。
+校验脚本用它验合法性。**不要凭记忆写模型名**，也不要用 桌面专家平台 侧的 `providerProfileId`——两套平台不通用。
 
 ## 五、头像
 

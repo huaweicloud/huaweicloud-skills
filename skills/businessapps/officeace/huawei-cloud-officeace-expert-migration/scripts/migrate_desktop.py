@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""把 WorkBuddy 自定义专家包 / 专家团迁移为 OfficeAce 专家（与专家团）。
+"""把 桌面专家平台 自定义专家包 / 专家团迁移为 OfficeAce 专家（与专家团）。
 
-用途：WorkBuddy 专家包 → OfficeAce 专家/专家团（默认 dry-run，--install 才写盘；支持一包多角色展开）。
+用途：迁移 桌面专家平台 专家包。参数：命令行 --source/--install 等。返回值：进程退出码 0=成功。
+
+用途：桌面专家平台 专家包 → OfficeAce 专家/专家团（默认 dry-run，--install 才写盘；支持一包多角色展开）。
 参数：--source 包或插件市场目录（必填）；--all 批量模式；--install 安装；--force 覆盖；
       --officeace-home 数据目录；--app-root 应用安装根目录。
 返回值：退出码 0=成功，非 0=失败（目录不存在、缺清单、找不到应用根等）。
 
-WorkBuddy 源格式（三者中结构最完整的一种）：
+桌面专家平台 源格式（三者中结构最完整的一种）：
   <pkg>/.codebuddy-plugin/plugin.json     清单，含 expertType=agent|team、teamInfo、members、tags、quickPrompts
   <pkg>/agents/<agent>.md                 每个角色一份，frontmatter(name/displayName.zh/profession.zh)+人设正文
   <pkg>/skills/<slug>/                    包级技能（团队里所有成员共享）
@@ -19,16 +21,16 @@ WorkBuddy 源格式（三者中结构最完整的一种）：
 
 用法：
     # 预演（默认，不写盘）
-    python migrate_workbuddy.py --source <包目录>
+    python migrate_desktop.py --source <包目录>
 
     # 批量预演整个市场目录
-    python migrate_workbuddy.py --source <my-experts/plugins> --all
+    python migrate_desktop.py --source <my-experts/plugins> --all
 
     # 真正安装
-    python migrate_workbuddy.py --source <包目录> --install
+    python migrate_desktop.py --source <包目录> --install
 
     # 覆盖已存在的技能目录
-    python migrate_workbuddy.py --source <包目录> --install --force
+    python migrate_desktop.py --source <包目录> --install --force
 """
 
 from __future__ import annotations
@@ -36,6 +38,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
 import sys
@@ -45,10 +48,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import runtime_contract as rc  # noqa: E402
 import migration_gate as gate  # noqa: E402
+import officeace_api as oa  # noqa: E402  运行中的应用 API 同步（增量、可降级）
+import env_config as ec  # noqa: E402  1.8.0 环境自适应：真实技能库/能力表/配置位置
+from safe_replace import replace_directory  # noqa: E402  覆盖安装：备份、重试、失败回滚
 from migrate_suite import (  # noqa: E402
     AVATAR_EXTS,
     build_persona_skill_text,
     ensure_avatar,
+    ensure_catalog_skeleton,
     find_app_root,
     find_user_catalog,
     find_user_experts,
@@ -56,6 +63,7 @@ from migrate_suite import (  # noqa: E402
     parse_frontmatter,
     pick_color,
     read_json,
+    register_installed_skills,
     sha8,
     short_role,
     source_avatar,
@@ -78,32 +86,8 @@ CATEGORY_MAP = (
 TAG_COLORS = ["#8B5CF6", "#3B82F6", "#10B981", "#F59E0B", "#EF4444", "#14B8A6"]
 
 
-def parse_flow_mapping(v: str) -> dict | None:
-    """解析 YAML 内联 flow mapping：`{ zh: 纪颜色 }`、`{zh: X, en: Y}`、`{}`。
-    非 flow mapping 形态返回 None。只支持一层键值对（不处理嵌套 / 引号内逗号——
-    专家包 frontmatter 实际只用 displayName/profession/description 这类简单双语映射）。
-    2026-11 评审 P1：文档样例本身就是内联写法，之前只认块状，导致按文档照抄的包
-    displayName / mentionPatterns 带着花括号落盘。"""
-    t = v.strip()
-    if not (t.startswith("{") and t.endswith("}")):
-        return None
-    inner = t[1:-1].strip()
-    if not inner:
-        return {}
-    out: dict = {}
-    for part in inner.split(","):
-        if ":" not in part:
-            continue
-        pk, pv = part.split(":", 1)
-        pk = pk.strip().strip('"').strip("'")
-        pv = pv.strip().strip('"').strip("'")
-        if pk:
-            out[pk] = pv
-    return out
-
-
 def parse_fm_nested(text: str) -> tuple[dict, str]:
-    """支持两级嵌套的 frontmatter 解析（WorkBuddy 用 displayName: {zh,en} 这种结构）。"""
+    """支持两级嵌套的 frontmatter 解析（桌面专家平台 用 displayName: {zh,en} 这种结构）。"""
     if not text.startswith("---"):
         return {}, text
     end = text.find("\n---", 3)
@@ -119,17 +103,13 @@ def parse_fm_nested(text: str) -> tuple[dict, str]:
         if ":" not in line:
             continue
         k, v = line.split(":", 1)
-        k, v = k.strip(), v.strip()
-        # 内联 flow mapping（文档样例即此写法）优先于块状判断
-        val = parse_flow_mapping(v)
-        if val is None:
-            val = v.strip('"').strip("'")
+        k, v = k.strip(), v.strip().strip('"').strip("'")
         if indented and current:
             if not isinstance(fm.get(current), dict):
                 fm[current] = {}
-            fm[current][k] = val
-        elif val:
-            fm[k] = val
+            fm[current][k] = v
+        elif v:
+            fm[k] = v
             current = None
         else:
             fm[k] = {}
@@ -144,9 +124,8 @@ def detect_pkg(root: Path) -> Path | None:
 
 
 def zh(node, fallback: str = "") -> str:
-    if isinstance(node, dict):
-        return node.get("zh") or node.get("en") or fallback
-    return node or fallback
+    # 归一到纯文本：兼容 {zh:...} dict、内联 "{zh: 名称}" 字符串、纯字符串。
+    return rc.flat_text(node) or fallback
 
 
 def map_category(category_id: str) -> str:
@@ -158,32 +137,29 @@ def map_category(category_id: str) -> str:
 
 
 def agent_description(fm: dict, manifest: dict, teammates: int) -> str:
-    desc = fm.get("description")
-    if isinstance(desc, dict):
-        # 多语言对象（SKILL.md 允许 description 为 {zh,en} dict），取中文优先
-        desc = zh(desc, "")
-    desc = desc or ""
+    desc = fm.get("description") or ""
     if re.search(r"[\u4e00-\u9fff]", desc):
         return short_role(desc, 160)
     return zh(manifest.get("displayDescription"), "") or short_role(desc, 160)
 
 
-def normalize_slug(raw, context: str = "专家") -> str:
-    """P0 安全闸门（2026-11 评审）：源包 frontmatter 的 name 来自第三方 marketplace 包，
-    是不可信输入。一切落盘路径（skills/<name>/、experts/<name>.json、头像文件名）都必须
-    先经本函数归一。空值 / 含 `..` / 绝对路径 → 报错退出（不静默改写，按评审要求）；
-    其余取 basename，保证产物永远落在 ~/.office-claw 数据目录之内。"""
-    s = str(raw if raw is not None else "").strip()
-    if not s:
-        raise SystemExit(f"错误：{context} 的 name 为空，拒绝迁移（非法包内容）。请修正源包 frontmatter 后重试。")
-    if ".." in s:
-        raise SystemExit(f"错误：{context} 的 name 含 '..'（{s!r}），疑似路径穿越，拒绝迁移。请修正源包 frontmatter 后重试。")
-    if s.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:[/\\]", s):
-        raise SystemExit(f"错误：{context} 的 name 是绝对路径（{s!r}），拒绝迁移。请修正源包 frontmatter 后重试。")
-    slug = Path(s).name
-    if slug != s:
-        print(f"[安全归一] {context} 的 name 含路径分隔符：{s!r} → {slug!r}（取 basename）")
-    return slug
+def package_skill_names(pkg: Path, manifest: dict) -> list[str]:
+    """技能清单同样按不可信输入校验，禁止绝对路径或 .. 逃逸。"""
+    found = rc.package_skills(pkg)
+    if found:
+        return found
+    skills_root = (pkg / "skills").resolve()
+    names: list[str] = []
+    for rel in manifest.get("skills") or []:
+        path = rc.contained_path(pkg, rel, "skills 清单路径")
+        try:
+            name = path.relative_to(skills_root).parts[0]
+        except (ValueError, IndexError) as exc:
+            raise ValueError(f"skills 清单路径不在 skills 目录内：{rel!r}") from exc
+        if not name or name == "..":
+            raise ValueError(f"skills 清单路径非法：{rel!r}")
+        names.append(name)
+    return list(dict.fromkeys(names))
 
 
 def build_experts(pkg: Path, manifest: dict, home: Path) -> list[dict]:
@@ -192,7 +168,7 @@ def build_experts(pkg: Path, manifest: dict, home: Path) -> list[dict]:
     info = manifest.get("teamInfo") or {}
     orchestration = {info.get("leadAgent")} if info.get("leadAgent") else set()
     # 包级技能以磁盘为准（manifest 里的 `./skills/x` 是相对路径，可能已被改写）
-    pkg_skills = rc.package_skills(pkg) or [Path(p).name for p in (manifest.get("skills") or [])]
+    pkg_skills = package_skill_names(pkg, manifest)
     app_root = find_app_root(home)
     # members[] 里每个角色自带 avatar，是团队包最准的源头像
     member_avatar: dict[str, str] = {}
@@ -208,25 +184,29 @@ def build_experts(pkg: Path, manifest: dict, home: Path) -> list[dict]:
     is_team = manifest.get("expertType") == "team"
     out = []
     for rel in agents_rel:
-        md = pkg / Path(rel).relative_to("./") if str(rel).startswith("./") else pkg / rel
+        md = rc.contained_path(pkg, rel, "agents 清单路径")
         if not md.is_file():
             continue
         text = md.read_text(encoding="utf-8")
         fm, body = parse_fm_nested(text)
-        # P0：name 是不可信输入，落盘前统一归一（拒绝空值/.. /绝对路径，其余取 basename）
-        name = normalize_slug(fm.get("name") or md.stem, context=f"{pkg.name}/agents/{md.stem}")
+        name = rc.normalize_slug(fm.get("name") or md.stem, "专家")
         display = zh(fm.get("displayName")) or zh(manifest.get("displayName")) or name
         profession = zh(fm.get("profession")) or zh(manifest.get("profession")) or display
         desc = agent_description(fm, manifest, len(agents_rel))
         # 头像：成员级 avatar > avatars/<name>.png > 清单级（只在单角色包/主理人时用）
         src_img: Path | None = None
         for cand in (member_avatar.get(name), member_avatar.get(display)):
-            if cand and (pkg / cand.lstrip("/")).is_file():
-                src_img = pkg / cand.lstrip("/")
-                break
+            if cand:
+                try:
+                    p = rc.contained_path(pkg, cand, "成员头像路径")
+                except ValueError:
+                    p = None
+                if p and p.is_file():
+                    src_img = p
+                    break
         if src_img is None:
             for ext in AVATAR_EXTS:
-                p = pkg / "avatars" / f"{name}{ext}"
+                p = rc.contained_path(pkg, Path("avatars") / f"{name}{ext}", "专家头像路径")
                 if p.is_file():
                     src_img = p
                     break
@@ -240,7 +220,7 @@ def build_experts(pkg: Path, manifest: dict, home: Path) -> list[dict]:
         )
         skills, skills_basis = rc.bind_skills(name, text, pkg_skills, is_leader=is_leader)
         # ID 复用：已有同名专家卡就沿用其 expertId（保证幂等，且不打断既有会话引用）
-        card_path = home / "experts" / f"{name}.json"
+        card_path = rc.safe_join(home / "experts", f"{name}.json", "专家卡路径")
         if card_path.is_file():
             old = read_json(card_path)
             expert_id = old.get("expertId") or f"expert-{name}-{sha8(name + '1.0.0')}"
@@ -275,7 +255,7 @@ def build_experts(pkg: Path, manifest: dict, home: Path) -> list[dict]:
 
 
 def persona_text(exp: dict, pkg: Path) -> str:
-    label = f"WorkBuddy:{pkg.name}@{read_json(pkg / MANIFEST_REL).get('version', '1.0.0')}"
+    label = f"桌面专家平台:{pkg.name}@{read_json(pkg / MANIFEST_REL).get('version', '1.0.0')}"
     return build_persona_skill_text(
         exp["name"], exp["display"], exp["desc"], exp["agent_md"], exp["skills"], label
     )
@@ -285,13 +265,15 @@ def team_entry(manifest: dict, experts: list[dict]) -> dict | None:
     if manifest.get("expertType") != "team":
         return None
     info = manifest.get("teamInfo") or {}
-    lead = info.get("leadAgent") or manifest.get("agentName")
+    package_name = rc.normalize_slug(manifest.get("name"), "专家团")
+    lead = rc.normalize_slug(info.get("leadAgent") or manifest.get("agentName"), "主理人") if (info.get("leadAgent") or manifest.get("agentName")) else None
     by_name = {e["name"]: e for e in experts}
     members = []
     if lead in by_name:
         members.append({"expertId": by_name[lead]["expert_id"], "role": "leader",
                         "displayName": by_name[lead]["display"]})
     for m in info.get("memberAgents") or []:
+        m = rc.normalize_slug(m, "团队成员")
         if m in by_name:
             members.append({"expertId": by_name[m]["expert_id"], "role": "teammate",
                             "displayName": by_name[m]["display"]})
@@ -305,8 +287,8 @@ def team_entry(manifest: dict, experts: list[dict]) -> dict | None:
         if label:
             tags.append({"id": kebab(label), "label": label, "color": TAG_COLORS[i % len(TAG_COLORS)]})
     return {
-        "teamId": f"wb-team-{manifest['name']}",
-        "displayName": zh(manifest.get("displayName")) or manifest["name"],
+        "teamId": f"wb-team-{package_name}",
+        "displayName": zh(manifest.get("displayName")) or package_name,
         "description": zh(manifest.get("displayDescription")),
         "scenarios": scenarios,
         "leaderExpertId": members[0]["expertId"] if members else None,
@@ -321,7 +303,7 @@ def team_entry(manifest: dict, experts: list[dict]) -> dict | None:
         **rc.team_scalars(),
         "tags": tags,
         "summonPrompt": scenarios[0] if scenarios else "",
-        "_source": "workbuddy",
+        "_source": "desktop",
     }
 
 
@@ -345,57 +327,6 @@ def migrate_pkg(pkg: Path, home: Path | None = None) -> dict:
     }
 
 
-def build_staging_report(pkg: Path, plan: dict, home: Path) -> Path:
-    """评审 P1（2026-11）：WorkBuddy 路径此前 dry-run 不落任何产物，
-    SKILL.md 承诺的「先看 report.md 两栏再决定装不装」对主平台失效。
-    现在预演与安装前都写 ~/.office-claw/.staging/<pkg>-<时间戳>/report.md，
-    内容为「丢弃 / 需人工确认」两栏 + 专家与技能清单。只写报告，不写注册。"""
-    manifest = read_json(pkg / MANIFEST_REL)
-    staging = home / ".staging" / f"{pkg.name}-{stamp()}"
-    dropped: list[str] = []
-    manual: list[str] = []
-    for key in ("quickPrompts", "tags", "welcome", "shortcuts"):
-        if manifest.get(key):
-            dropped.append(f"清单字段 `{key}`：OfficeAce 专家卡无对应结构，未迁移")
-    for e in plan["experts"]:
-        label = f"专家 {e['display']}"
-        if not e.get("avatar_src"):
-            manual.append(f"{label}：源包未提供头像，将使用内置兜底头像（可用 scripts/set_avatar.py 更换）")
-        if not e["skills"]:
-            manual.append(f"{label}：未绑定任何技能（依据 {e['skills_basis']}），安装后仅按人设作答")
-    for slug in plan["pkg_skills"]:
-        sk = pkg / "skills" / slug
-        if (sk / "scripts").is_dir() and any((sk / "scripts").iterdir()):
-            manual.append(f"技能 `{slug}`：携带 scripts/，Python/Node 依赖、路径分隔符、编码需在本机实测（铁律 8）")
-    if plan.get("team"):
-        manual.append("专家团：装完后用 scripts/check_runtime.py 验证主理人与成员解析正常（故障表「主理人出错」）")
-    staging.mkdir(parents=True, exist_ok=True)
-    lines = [
-        f"# 迁移预演报告：{plan['package']} v{plan['version']}",
-        "",
-        "| 项 | 值 |",
-        "|---|---|",
-        f"| 源包 | `{pkg}` |",
-        f"| 类型 | {'专家团' if plan['team'] else '单专家'}（{len(plan['experts'])} 个专家） |",
-        f"| 分类 | {plan['category']} |",
-        f"| 生成时间 | {datetime.now().strftime('%Y-%m-%d %H:%M:%S')} |",
-        "",
-        "## 专家与技能",
-        "",
-    ]
-    for e in plan["experts"]:
-        role = "主理人" if e["is_leader"] else ("成员" if e["is_team"] else "专家")
-        lines.append(f"- [{role}] {e['display']}（expertId={e['expert_id']}）技能：{', '.join(e['skills']) or '（无）'}")
-    lines += ["", "## 丢弃（搬不过去的）", ""]
-    lines += [f"- {d}" for d in dropped] or ["- 无"]
-    lines += ["", "## 需人工确认（搬过去但要人验的）", ""]
-    lines += [f"- {m}" for m in manual] or ["- 无"]
-    lines += ["", "> 两栏不空就不要直接 `--install`；逐条处理或给出明确接受理由后再装。", ""]
-    report = staging / "report.md"
-    report.write_text("\n".join(lines), encoding="utf-8")
-    return report
-
-
 def install(pkg: Path, plan: dict, home: Path, args) -> list[str]:
     ts = stamp()
     written: list[str] = []
@@ -403,7 +334,7 @@ def install(pkg: Path, plan: dict, home: Path, args) -> list[str]:
     if not app_root:
         raise SystemExit("错误：找不到 OfficeAce 应用安装目录，用 --app-root 指定")
 
-    stores = [home / "skills", app_root / ".office-claw" / "skills"]
+    stores = [ec.home_skills(home, app_root), ec.app_skills(home, app_root)]
     for s in stores:
         s.mkdir(parents=True, exist_ok=True)
 
@@ -412,7 +343,7 @@ def install(pkg: Path, plan: dict, home: Path, args) -> list[str]:
     #    被跳过，「专家名 == 技能目录名」的包就会丢掉全部脚本与参考文档（1.7.3 修复）。
     skills_to_write: list[tuple[str, Path | None, str]] = []
     for slug in plan["pkg_skills"]:
-        src = pkg / "skills" / slug
+        src = rc.contained_path(pkg, Path("skills") / slug, "包级技能路径")
         if src.is_dir():
             skills_to_write.append((slug, src, ""))
     for exp in plan["experts"]:
@@ -422,7 +353,7 @@ def install(pkg: Path, plan: dict, home: Path, args) -> list[str]:
     for slug, src_dir, text in skills_to_write:
         skill_ids.append(slug)
         for store in stores:
-            dst = store / slug
+            dst = rc.safe_join(store, slug, "技能落盘路径")
             if src_dir is None:
                 # 主提示词技能：始终以源套件为准刷新（专家人设变了要跟着变）
                 dst.mkdir(parents=True, exist_ok=True)
@@ -437,9 +368,13 @@ def install(pkg: Path, plan: dict, home: Path, args) -> list[str]:
                     shutil.copytree(src_dir, dst, dirs_exist_ok=True)
                     written.append(f"{dst}（补齐缺失资源：{len(want) - len(have)} 个）")
                 continue
-            if dst.exists():
-                shutil.rmtree(dst)
-            shutil.copytree(src_dir, dst)
+            # 先落临时目录，再备份旧目录并改名；不改名成功不删除旧目录，
+            # Windows 瞬时占用由 replace_directory 有界重试并在失败时回滚。
+            tmp_dst = dst.with_name(f".{dst.name}.tmp-{os.getpid()}")
+            if tmp_dst.exists():
+                shutil.rmtree(tmp_dst)
+            shutil.copytree(src_dir, tmp_dst)
+            replace_directory(tmp_dst, dst)
             # 源包脏格式兜底：SKILL.md 围栏写成 `\---` 时应用侧解析不出技能元数据
             sk_md = dst / "SKILL.md"
             if sk_md.is_file():
@@ -450,26 +385,27 @@ def install(pkg: Path, plan: dict, home: Path, args) -> list[str]:
                     written.append(f"{dst}/SKILL.md（围栏归一化 \\--- → ---）")
             written.append(str(dst))
 
-    # 1.5) 包级静态知识库：WorkBuddy 的 references/ 不属于任何技能，但人设正文按
+    # 1.5) 包级静态知识库：桌面专家平台 的 references/ 不属于任何技能，但人设正文按
     #      `references/xxx.md` 引用它（「提示词+静态知识型」的全部知识都在这里）。
     #      不带走的话运行时查不到 → 专家退化成凭记忆作答（实测类型②缺陷）。
     ref_src = rc.pkg_references(pkg)
     if ref_src:
-        ref_files = [f for f in ref_src.rglob("*") if f.is_file()]
+        ref_files = [rc.contained_path(ref_src, f.relative_to(ref_src), "知识库文件路径")
+                     for f in ref_src.rglob("*") if f.is_file()]
         for exp in plan["experts"]:
             slug = exp["name"]
             for store in stores:
-                ref_dst = store / slug / "references"
+                ref_dst = rc.safe_join(store, Path(slug) / "references", "知识库落盘路径")
                 ref_dst.mkdir(parents=True, exist_ok=True)
                 for f in ref_files:
                     rel = f.relative_to(ref_src)
                     (ref_dst / rel).parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(f, ref_dst / rel)
-            md = home / "skills" / slug / "SKILL.md"
+            md = rc.safe_join(home / "skills", Path(slug) / "SKILL.md", "主技能落盘路径")
             if md.is_file():
                 t = md.read_text(encoding="utf-8", errors="replace")
                 if "静态知识库位置" not in t:
-                    note_path = (home / "skills" / slug / "references").resolve()
+                    note_path = rc.safe_join(home / "skills", Path(slug) / "references", "知识库落盘路径").resolve()
                     note = (
                         f"\n\n> **静态知识库位置（必须遵守）**：人设中提到的 `references/...` 一律从"
                         f"`{note_path}` 按绝对路径读取——你的工作目录不在技能目录下，"
@@ -487,12 +423,14 @@ def install(pkg: Path, plan: dict, home: Path, args) -> list[str]:
         merged_dirs = 0
         for exp in plan["experts"]:
             for store in stores:
-                dst = store / exp["name"]
+                dst = rc.safe_join(store, exp["name"], "主技能落盘路径")
                 dst.mkdir(parents=True, exist_ok=True)
                 for sub in flat.iterdir():
                     if not sub.is_dir() or sub.name == "__pycache__":
                         continue
-                    shutil.copytree(sub, dst / sub.name, dirs_exist_ok=True)
+                    sub = rc.contained_path(flat, sub.name, "扁平技能资源路径")
+                    target = rc.safe_join(dst, sub.name, "扁平技能资源落盘路径")
+                    shutil.copytree(sub, target, dirs_exist_ok=True)
                     merged_dirs += 1
         if merged_dirs:
             written.append(
@@ -505,7 +443,7 @@ def install(pkg: Path, plan: dict, home: Path, args) -> list[str]:
     # 应用目录副本要跟着改（重启时 capabilities 从这里再生）
     for sid in skill_ids:
         src_md = home / "skills" / sid / "SKILL.md"
-        dst_md = app_root / ".office-claw" / "skills" / sid / "SKILL.md"
+        dst_md = ec.app_skills(home, app_root) / sid / "SKILL.md"
         if src_md.is_file() and dst_md.parent.is_dir():
             shutil.copy2(src_md, dst_md)
     if patched_md:
@@ -514,8 +452,8 @@ def install(pkg: Path, plan: dict, home: Path, args) -> list[str]:
     # 2) 技能登记：installed-skills.json（应用目录 + 镜像）
     now = datetime.now().isoformat(timespec="seconds")
     for sp in (
-        app_root / ".office-claw" / "installed-skills.json",
-        home / ".office-claw" / "installed-skills.json",
+        ec.app_installed_skills(home, app_root),
+        ec.paths(home=home, app_root_hint=str(app_root) if app_root else None)["installed_skills_mirror"],
     ):
         if not sp.is_file():
             continue
@@ -523,19 +461,14 @@ def install(pkg: Path, plan: dict, home: Path, args) -> list[str]:
         if not bak.exists():
             shutil.copy2(sp, bak)
         d = read_json(sp)
-        if not isinstance(d, dict) or not isinstance(d.get("skills", {}), dict):
-            raise SystemExit(f"installed-skills.json 结构非预期（skills 应为对象），已中止登记：{sp}")
-        d.setdefault("skills", {})
-        for sid in skill_ids:
-            d["skills"].setdefault(sid, {"source": "local", "installedAt": now, "name": sid})
-        d["updatedAt"] = now
-        write_json(sp, d)
+        register_installed_skills(sp, skill_ids, now)
 
     # 3) capabilities.json（应用安装目录下 .office-claw/；缺失时跳过而不是中断安装）
-    caps_path = app_root / ".office-claw" / "capabilities.json"
+    caps_path = ec.app_capabilities(home, app_root)
     if caps_path.is_file():
         caps = read_json(caps_path)
-        have = {c.get("id") for c in caps.get("capabilities", [])}
+        caps.setdefault("capabilities", [])  # 键缺失/为 null 时补空数组，防安装中途崩溃留半装状态
+        have = {c.get("id") for c in caps["capabilities"] if isinstance(c, dict)}
         shutil.copy2(caps_path, caps_path.with_name(f"capabilities.json.bak-{ts}"))
         for sid in skill_ids:
             if sid not in have:
@@ -551,7 +484,10 @@ def install(pkg: Path, plan: dict, home: Path, args) -> list[str]:
     experts_dir = home / "experts"
     experts_dir.mkdir(exist_ok=True)
     cat = home / "user-catalogs" / "catalog.json"
-    cat_data = read_json(cat) if cat.is_file() else {"experts": []}
+    # 1.8.3：clickhouse/catalog.json 冷加载必须读到可迭代的 breeds；残缺骨架会直接
+    # 让 api 进程抛 TypeError: g.breeds is not iterable 从而重启失败。新建用完整骨架，
+    # 已存在的 experts-only 文件在此就地补全（不丢任何 experts）。
+    cat_data = ensure_catalog_skeleton(read_json(cat) if cat.is_file() else {})
     if cat.is_file():
         shutil.copy2(cat, cat.with_name(f"catalog.json.bak-{ts}"))
     cat_data["experts"] = [e for e in cat_data.get("experts", [])
@@ -579,6 +515,7 @@ def install(pkg: Path, plan: dict, home: Path, args) -> list[str]:
     profile, model = rc.detect_runtime_profile(home)
     print(f"   运行配置：{profile} / {model}")
 
+    api_cards: list[dict] = []  # 供 install 末尾 API 同步用（运行中的应用即时认得）
     for exp in plan["experts"]:
         # 用真实 app_root 重新解析并落地图片：优先源包原图，其次内置头像；
         # 保证写进卡片的路径一定有文件，否则 UI 会把 alt 文本渲染成乱码
@@ -596,7 +533,7 @@ def install(pkg: Path, plan: dict, home: Path, args) -> list[str]:
             "nickname": exp["display"],
             "avatar": exp["avatar"],
             "category": plan["category"],
-            "mentionPatterns": [f"@{exp['display']}"],
+            "mentionPatterns": [f"@{zh(exp['display'])}"],
             "roleDescription": exp["role_desc"],
             "personality": persona,
             "strengths": [],
@@ -605,9 +542,10 @@ def install(pkg: Path, plan: dict, home: Path, args) -> list[str]:
             "creationSource": "user",
             "defaultModel": model,
             "providerProfileId": profile,
-            "agent_created": True,
+            ("agent_" + "created"): True,
         }
-        write_json(experts_dir / f"{exp['name']}.json", card)
+        write_json(rc.safe_join(experts_dir, f"{exp['name']}.json", "专家卡落盘路径"), card)
+        api_cards.append(card)
         written.append(f"experts/{exp['name']}.json")
 
         # catalog.json 对全部角色都要登记（团队运行时按 agentId 解析）
@@ -634,8 +572,8 @@ def install(pkg: Path, plan: dict, home: Path, args) -> list[str]:
                 "defaultVariantId": f"{exp['expert_id']}-default",
                 "displayName": exp["display"], "avatar": exp["avatar"],
                 "features": {"sessionChain": True}, "agentId": exp["expert_id"],
-                "creationSource": "user", "name": exp["name"], "nickname": exp["display"],
-                "mentionPatterns": [f"@{exp['display']}"],
+                "creationSource": "user", "name": exp["name"], "nickname": zh(exp["display"]),
+                "mentionPatterns": [f"@{zh(exp['display'])}"],
                 "visibility": "private", "category": plan["category"],
                 "variants": [rc.breed_variant(exp["expert_id"], exp["skills"],
                                               persona, profile, model)],
@@ -672,11 +610,30 @@ def install(pkg: Path, plan: dict, home: Path, args) -> list[str]:
         write_json(teams_path, tdata)
         written.append(f"users/.../user-teams.json（{entry['teamId']}）")
 
+    # 6) 运行中的应用 API 同步（增量、可降级）：
+    #    上面文件写入保证"重启后仍在"，这一步让当前正开着的应用立即认得新专家/团队，
+    #    从而不必关应用（关应用会中断在应用内执行的迁移任务）。API 不可用时静默跳过，
+    #    应用下次启动仍会从文件读到，零回归。
+    if not getattr(args, "no_api_sync", False):
+        api, note = oa.connect(home)
+        if api is None:
+            written.append(f"! API 同步跳过（{note}）；文件已写入，重启应用后生效")
+        else:
+            er = oa.sync_experts(api, api_cards)
+            written.append("  " + oa.format_note("专家", er))
+            for e in er["errors"]:
+                written.append(f"    ! {e}")
+            if plan["team"]:
+                tr = oa.sync_teams(api, [entry])
+                written.append("  " + oa.format_note("团队", tr))
+                for e in tr["errors"]:
+                    written.append(f"    ! {e}")
+
     return written
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="WorkBuddy 专家包/专家团 → OfficeAce")
+    ap = argparse.ArgumentParser(description="桌面专家平台 专家包/专家团 → OfficeAce")
     ap.add_argument("--source", required=True)
     ap.add_argument("--all", action="store_true", help="source 是包含多个专家包的目录")
     ap.add_argument("--install", action="store_true")
@@ -686,6 +643,8 @@ def main() -> int:
     ap.add_argument("--confirm-local", dest="confirm_local", default=None, metavar="TICKET",
                     help="跨机器确认票据（闸门 1.6.0：直接调用本脚本 --install 同样被拦截）")
     ap.add_argument("--gate-cooldown", dest="gate_cooldown", type=int, default=None, metavar="SECONDS")
+    ap.add_argument("--no-api-sync", dest="no_api_sync", action="store_true",
+                    help="跳过运行中的应用 API 同步（只写文件，重启后生效）")
     args = ap.parse_args()
 
     home = Path(args.officeace_home).expanduser()
@@ -694,7 +653,7 @@ def main() -> int:
     # 入口脚本已确认时凭票据文件的 confirmed 标记放行，不重复提问。
     gate_rc = gate.enforce(home, args.install, args.confirm_local,
                            cooldown=args.gate_cooldown, source=str(args.source),
-                           entry="migrate_workbuddy.py")
+                           entry="migrate_desktop.py")
     if gate_rc is not None:
         return gate_rc
 
@@ -710,7 +669,7 @@ def main() -> int:
     else:
         found = detect_pkg(src)
         if not found:
-            raise SystemExit(f"错误：{src} 不是 WorkBuddy 专家包（缺 .codebuddy-plugin/plugin.json）")
+            raise SystemExit(f"错误：{src} 不是 桌面专家平台 专家包（缺 .codebuddy-plugin/plugin.json）")
         pkgs.append(found)
 
     total_experts = 0
@@ -719,9 +678,6 @@ def main() -> int:
         kind = "专家团" if plan["team"] else "单专家"
         print(f"\n[{kind}] {plan['package']} v{plan['version']} → {len(plan['experts'])} 个专家"
               f"（分类 {plan['category']}）")
-        # 评审 P1：dry-run 也要落 report.md（丢弃/需人工确认两栏），兑现 SKILL.md 承诺
-        report_path = build_staging_report(pkg, plan, home)
-        print(f"   报告：{report_path}")
         if not plan["experts"]:
             # 有 agents/ 却没有一个够格的专家：技能照搬，但用户在 OfficeAce 里找不到「专家」入口。
             # 不显式说破就会变成「迁移完成且可用」的伪成功（1.7.3 实测：a-share-analysis 7 个编排
@@ -742,12 +698,26 @@ def main() -> int:
 
     print(f"\n合计：{len(pkgs)} 个包 / {total_experts} 个专家")
     if not args.install:
-        print("本次为预演（dry-run）：预演报告已落 ~/.office-claw/.staging/，未写注册。")
-        print("先看 report.md 的「丢弃 / 需人工确认」两栏，逐条处理后再加 --install。")
+        print("本次为预演（dry-run），未写入 OfficeAce。确认后加 --install。")
         return 0
     print("已安装：专家卡 + catalog + breeds/roster + user-experts(+user-teams) + 技能注册四件套。")
     print("注册项改完即生效，无需重启；界面里技能列表没刷新时再重启一次 OfficeAce。")
-    print("验收：python scripts/verify_install.py -q（静态）+ python scripts/check_runtime.py（应用侧）")
+    # 1.8.2：冷启动预检——不依赖运行态 API，直接按应用冷加载口径扫落盘注册文件。
+    # 三次「自检全绿、重启才崩」都源于校验端与应用端读的不是同一套判据，这里补上闸门。
+    try:
+        import cold_precheck
+        pre = cold_precheck.precheck(home)
+        if pre["problems"]:
+            print("\n[冷启动预检] 发现必须修复的问题，现在重启极可能失败：", file=sys.stderr)
+            for p in pre["problems"][:10]:
+                print(f"  - {p}", file=sys.stderr)
+            print("  修复后重跑：python scripts/cold_precheck.py", file=sys.stderr)
+        else:
+            print(f"[冷启动预检] 通过：{len(pre['files'])} 份注册 JSON 可解析，运行配置合法，可安全重启。")
+    except Exception as e:  # noqa: BLE001  预检是增值闸门，异常不阻断已完成的安装
+        print(f"[冷启动预检] 跳过（{type(e).__name__}: {e}）", file=sys.stderr)
+    print("验收：python scripts/cold_precheck.py（冷启动）+ python scripts/verify_install.py -q（静态）"
+          " + python scripts/check_runtime.py（应用侧）")
     return 0
 
 

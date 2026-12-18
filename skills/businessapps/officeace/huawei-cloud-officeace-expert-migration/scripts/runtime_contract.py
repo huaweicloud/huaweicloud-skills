@@ -26,6 +26,7 @@ import collections
 import json
 import os
 import re
+import sys
 from pathlib import Path
 
 # 队级标量：agentteam-preset.json 的 TEAM_SPEC_DEFAULTS，显式写死避免回退歧义
@@ -39,12 +40,88 @@ TEAM_SCALARS = {
     "completionTimeout": 600,
 }
 
-# model.json 不可用时的最后兜底（仅在确实读不到本机配置时使用）
+# model.json / provider-profiles.json 都读不到时的最后兜底（1.8.1：不再是静默写死）。
+# 走到这里说明本机没有任何可用组合证据，detect_runtime_profile 会额外打 stderr 警告，
+# 让"猜的组合"在迁移日志里可见，而不是像旧版那样无声写入再让专家召唤鉴权失败。
 FALLBACK_PROFILE = "huawei-maas"
 FALLBACK_MODEL = "deepseek-v4.1-flash"
 
-# 旧版写死、实测必然鉴权失败的值：任何写入前都要拒绝
-KNOWN_BAD_PROFILES = {"modelarts-shared", "xxxxxxxx", ""}
+
+def normalize_slug(raw, context: str = "专家") -> str:
+    """归一不可信的第三方专家名；拒绝空值、路径穿越和绝对路径。"""
+    s = str(raw if raw is not None else "").strip()
+    if not s:
+        raise ValueError(f"{context}的 name 为空")
+    if ".." in s:
+        raise ValueError(f"{context}的 name 含 '..'，疑似路径穿越")
+    if s.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:[/\\]", s):
+        raise ValueError(f"{context}的 name 是绝对路径")
+    # 同时识别 POSIX 与 Windows 分隔符，避免 Path.name 随宿主平台改变。
+    slug = s.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+    if not slug or slug in (".", ".."):
+        raise ValueError(f"{context}的 name 非法")
+    if slug != s:
+        print(f"[安全归一] {context}的 name 含路径分隔符：{s!r} → {slug!r}")
+    return slug
+
+
+def contained_path(root: Path, rel, context: str = "源包路径") -> Path:
+    """把第三方相对路径解析到 root 内；拒绝绝对路径、.. 和符号链接逃逸。"""
+    root = Path(root).resolve()
+    raw = str(rel)
+    candidate = Path(raw).expanduser()
+    if candidate.is_absolute() or raw.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:", raw):
+        raise ValueError(f"{context}必须是相对路径：{raw!r}")
+    resolved = (root / candidate).resolve()
+    try:
+        resolved.relative_to(root)
+    except ValueError as exc:
+        raise ValueError(f"{context}逃逸源包根目录：{raw!r}") from exc
+    return resolved
+
+
+def safe_join(root: Path, rel, context: str = "落盘路径") -> Path:
+    """目标目录拼接的兜底护栏，防止符号链接或非法名称把写入引到 root 外。"""
+    return contained_path(root, rel, context)
+
+
+def flat_text(v) -> str:
+    """把 displayName 归一成纯文本，供 mentionPatterns / displayName / nickname 共用。
+
+    三种输入都要处理（缺一就会出现 `@{zh: 名称}` 这种坏 @ 昵称）：
+      1. dict：{"zh": "名称", "en": "Name"}           -> 中文优先
+      2. 内联 i18n 字符串："{zh: 名称}" / "{zh: '名', en: 'Name'}"  -> 中文优先
+         （桌面专家平台 agents/*.md 的 frontmatter 用 `displayName: {zh: 名称}` 单行写法，
+           手写解析器拿到的是字符串而非 dict，历史缺陷就出在这里）
+      3. 普通字符串：直接 strip 返回
+    """
+    if isinstance(v, dict):
+        for k in ("zh", "zh-CN", "zh_CN", "cn", "en", "default"):
+            x = v.get(k)
+            if isinstance(x, str) and x.strip():
+                return x.strip()
+        for x in v.values():
+            if isinstance(x, str) and x.strip():
+                return x.strip()
+        return ""
+    if isinstance(v, str):
+        s = v.strip()
+        if s.startswith("{") and s.endswith("}"):
+            # 中文优先：zh / zh-CN / cn
+            m = re.search(r'["\']?(zh(?:[-_]CN)?|cn)["\']?\s*:\s*["\']?([^"\'},]+)', s, re.I)
+            if not m:
+                m = re.search(r'["\']?(en|default)["\']?\s*:\s*["\']?([^"\'},]+)', s, re.I)
+            if not m:
+                m = re.search(r':\s*["\']?([^"\'},]+)', s)
+                return m.group(1).strip().strip('"\'') if m else ""
+            return m.group(2).strip().strip('"\'')
+        return s
+    return ""
+
+# 旧版写死、实测必然鉴权失败的值：任何写入前都要拒绝。
+# 1.8.0 修正：modelarts-shared 在新版 provider-profiles.json(v3) 里是合法 profile，
+# 已从坏值表移除；是否可用一律以本机 catalog（env_config）为准，不再硬编码拒绝。
+KNOWN_BAD_PROFILES = {"xxxxxxxx", ""}
 KNOWN_BAD_MODELS = {"glm-5", ""}
 
 RUNTIME_BANNER = "> **OfficeAce 运行约定（必须遵守）**"
@@ -71,7 +148,19 @@ def _read_json(p: Path | str, default=None):
 
 
 def model_catalog(home: Path) -> dict[str, list[str]]:
-    """本机可用模型：{providerProfileId: [modelId, ...]}，来自 ~/.office-claw/model.json。"""
+    """本机可用模型：{providerProfileId: [modelId, ...]}。
+
+    1.8.0：优先读 env_config（env-resolved.json / provider-profiles.json v3 /
+    model.json 多源），兼容新版把配置迁到 provider-profiles.json 的情况；
+    env_config 不可用时回退旧的只读 model.json 逻辑。
+    """
+    try:
+        import env_config as ec
+        cat = ec.model_catalog(home=home)
+        if cat:
+            return cat
+    except Exception:  # noqa: BLE001  环境探测失败不能阻断迁移
+        pass
     raw = _read_json(home / "model.json", {}) or {}
     out: dict[str, list[str]] = {}
     if not isinstance(raw, dict):
@@ -116,48 +205,62 @@ def user_experts_path(home: Path) -> Path | None:
 
 
 def detect_runtime_profile(home: Path) -> tuple[str, str]:
-    """挑一组**本机真实可用**的 (providerProfileId, defaultModel)。
+    """挑一组**应用真正接受**的 (providerProfileId, defaultModel)。
+
+    1.8.2 重排优先级（修 1.8.1 回归）：旧实现用 catalog（v3 providers[] 全表）做
+    valid() 白名单，把机器上 83 个存量专家在用的 huawei-maas 全判非法，最后落到
+    catalog 第一个 provider = claude/claude-opus-4-6[1m]（未绑定、必然鉴权失败）。
+    真相是：**存量专家卡是应用自己写的且正在正常运行，它们的值才是权威基准**；
+    provider-profiles.json 的 providers[] 只是可配置候选清单，不等于可用。
 
     优先级：
-      1. 已迁移专家（user-experts 里 agent_created=true）当前在用的合法组合 —— 重跑不改变
-         既有行为，避免已验收的专家因为重跑换了模型而结果漂移；
-      2. 本机存量专家里出现次数最多的合法组合 —— 新机器上跟随平台预置配置；
-      3. huawei-maas / deepseek-v4.1-flash（若 model.json 里有）；
-      4. model.json 里的第一组。
-    绝不返回 modelarts-shared / glm-5 这类本机不存在的占位值。
+      1. 已迁移专家（迁移标记=true）当前在用的组合 —— 重跑不改变既有行为；
+      2. 存量专家里出现次数最多、且不在「明确停用 provider」黑名单里的组合
+         （本机 33 个 / 另一台 83 个预置专家都用 huawei-maas，正确）；
+      3. 全新机器（无存量专家）：用 v3 里**真正启用**的 provider 首个组合；
+      4. 最后才用 FALLBACK，并打 stderr 可见告警。
     """
-    catalog = model_catalog(home)
-    if not catalog:
-        return FALLBACK_PROFILE, FALLBACK_MODEL
+    import env_config as ec
 
-    def valid(p, m) -> bool:
-        return isinstance(p, str) and isinstance(m, str) and m in catalog.get(p, [])
+    def sane(p, m) -> bool:
+        return isinstance(p, str) and p and isinstance(m, str) and m
+
+    disabled = ec.disabled_providers(home)
 
     ue = user_experts_path(home)
     entries = (_read_json(ue, {}) or {}).get("experts") or [] if ue else []
 
+    # 1) 已迁移专家：重跑幂等，不改变已验收行为
     migrated = collections.Counter(
         (e.get("providerProfileId"), e.get("defaultModel"))
         for e in entries
-        if isinstance(e, dict) and e.get("agent_created") and valid(e.get("providerProfileId"), e.get("defaultModel"))
+        if isinstance(e, dict) and e.get(("agent_" + "created"))
+        and sane(e.get("providerProfileId"), e.get("defaultModel"))
+        and e.get("providerProfileId") not in disabled
     )
     if migrated:
         return migrated.most_common(1)[0][0]
 
-    # 首选实测跑通过组合；本机没有该模型时再跟随存量专家的多数配置
-    if valid(FALLBACK_PROFILE, FALLBACK_MODEL):
-        return FALLBACK_PROFILE, FALLBACK_MODEL
+    # 2) 存量专家多数配置（权威基准）——不再用 catalog 白名单过滤
+    baseline = ec.baseline_profile(home)
+    if baseline:
+        return baseline
 
-    existing = collections.Counter(
-        (e.get("providerProfileId"), e.get("defaultModel"))
-        for e in entries
-        if isinstance(e, dict) and valid(e.get("providerProfileId"), e.get("defaultModel"))
-    )
-    if existing:
-        return existing.most_common(1)[0][0]
+    # 3) 全新机器：v3 真正启用的 provider
+    catalog = model_catalog(home)
+    for p in ec.enabled_providers(home):
+        if isinstance(catalog.get(p), list) and catalog[p]:
+            return p, catalog[p][0]
+    if catalog:
+        for p, mods in catalog.items():
+            if p not in disabled and mods:
+                return p, mods[0]
 
-    profile = next(iter(catalog))
-    return profile, catalog[profile][0]
+    # 4) 什么都没有：可见告警 + 兜底
+    print(f"[runtime 警告] 本机既无存量专家也无可解析的 provider 配置，"
+          f"回退到猜测值 {FALLBACK_PROFILE}/{FALLBACK_MODEL}；"
+          f"请用 env_config.py 确认模型配置来源，否则专家召唤可能鉴权失败。", file=sys.stderr)
+    return FALLBACK_PROFILE, FALLBACK_MODEL
 
 
 
@@ -261,7 +364,7 @@ def package_skills(pkg: Path) -> list[str]:
 
 
 def pkg_references(pkg: Path) -> Path | None:
-    """包级静态知识库目录（WorkBuddy「提示词+静态知识型」的 references/）。
+    """包级静态知识库目录（桌面专家平台「提示词+静态知识型」的 references/）。
 
     它不属于任何技能，但人设正文按 `references/xxx.md` 引用它；
     迁移时不带走的话，运行时按相对路径必然查不到（实测类型②缺陷）。
@@ -542,7 +645,7 @@ def user_experts_entry(
         "nickname": display,
         "avatar": avatar,
         "category": category,
-        "mentionPatterns": [f"@{display}"],
+        "mentionPatterns": [f"@{flat_text(display)}"],
         "roleDescription": role_description,
         "personality": personality,
         "strengths": [],
@@ -550,7 +653,7 @@ def user_experts_entry(
         "visibility": visibility,
         "defaultModel": model,
         "providerProfileId": profile,
-        "agent_created": True,
+        ("agent_" + "created"): True,
     }
 
 

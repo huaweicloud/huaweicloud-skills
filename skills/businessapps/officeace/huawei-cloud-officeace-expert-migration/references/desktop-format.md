@@ -1,4 +1,4 @@
-# WorkBuddy 专家包 / 专家团格式
+# 桌面专家平台 专家包 / 专家团格式
 
 ## 目录结构
 
@@ -84,17 +84,17 @@ maxTurns: 80                    # 丢弃（OfficeAce 无此参数）
 
 ## ID 幂等规则
 
-WorkBuddy 包的旧 ID 由上一代迁移脚本生成（形如 `expert-market-scout-b39039a0`），**无法用当前公式复现**。因此：
+桌面专家平台 包的旧 ID 由上一代迁移脚本生成（形如 `expert-market-scout-b39039a0`），**无法用当前公式复现**。因此：
 
 1. 已存在同名专家卡 → **沿用卡里的 `expertId` / `agentId`**（不打断既有会话引用）；
 2. 新专家 → `expert-<name>-<sha8(name+version)>`。
 
 ## 与另外两家的差异
 
-| | WorkBuddy | 千问办公 | 百度搭子 |
+| | 桌面专家平台 | 千问办公 | 百度搭子 |
 |---|---|---|---|
 | 一包多角色 | **支持（专家团）** | 不支持 | 不支持 |
 | 人设文件 | `agents/*.md`（真文件） | 无（靠元数据合成） | `agents/*.md` |
 | 包级共享技能 | 支持 | 无 | 无 |
 | 团队注册 | `teamInfo` + `members` | 无 | 无 |
-| 迁移脚本 | `migrate_workbuddy.py` | `migrate_suite.py` | `migrate_suite.py` |
+| 迁移脚本 | `migrate_desktop.py` | `migrate_suite.py` | `migrate_suite.py` |

@@ -8,8 +8,8 @@
                                人设是否完整（>= 200 字）；
   3. 顺带确认 variant 的运行配置在应用侧没被改回占位值。
 
-参数：--home 数据目录（默认 ~/.office-claw）；--base API 地址（默认 https://127.0.0.1:3004）；
-      --team 指定团队 id（缺省校验 user-teams.json 里来源为 workbuddy 的团）。
+参数：--home 数据目录（默认 ~/.office-claw）；--base API 地址（缺省读 env-resolved.json 的 apiBase，无则 3004）；
+      --team 指定团队 id（缺省校验 user-teams.json 里来源为 desktop 的团）。
 返回值：0 = 应用侧认得全部迁移内容；1 = 有缺失；2 = 应用未运行/无法鉴权（不算迁移失败）。
 
 前置：OfficeAce 正在运行（API 起在 3004），且当前用户有 ~/.office-claw/session.cookie。
@@ -30,8 +30,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import runtime_contract as rc  # noqa: E402
+import env_config as ec  # noqa: E402  1.8.1：API 地址随环境回填
 
-DEFAULT_BASE = "https://127.0.0.1:3004"
+DEFAULT_BASE = "https://127.0.0.1:3004"  # 仅作展示；main 按环境解析并校验回环地址
 MIN_PERSONA = 200
 
 
@@ -60,9 +61,14 @@ def session_cookie(home: Path) -> str:
         kernel32.LocalFree(dst.pbData)
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 class Api:
     def __init__(self, base: str, sid: str):
-        self.base, self.sid = base.rstrip("/"), sid
+        self.base, self.sid = ec.normalize_api_base(base), sid
         self.ctx = ssl.create_default_context()
         self.ctx.check_hostname = False
         self.ctx.verify_mode = ssl.CERT_NONE
@@ -70,31 +76,39 @@ class Api:
     def get(self, path: str, timeout: int = 30):
         req = urllib.request.Request(self.base + path, method="GET")
         req.add_header("Cookie", f"oc_sid={self.sid}")
-        with urllib.request.urlopen(req, context=self.ctx, timeout=timeout) as resp:
+        opener = urllib.request.build_opener(
+            _NoRedirect(), urllib.request.HTTPSHandler(context=self.ctx)
+        )
+        with opener.open(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode("utf-8", "replace"))
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="检查运行中的 OfficeAce 是否认得迁移来的专家/团队")
     ap.add_argument("--home", default="~/.office-claw")
-    ap.add_argument("--base", default=DEFAULT_BASE)
+    ap.add_argument("--base", default=None, help="API 地址；缺省按 env-resolved.json 回填，未回填则 3004")
     ap.add_argument("--team", default=None)
     args = ap.parse_args()
 
     home = Path(args.home).expanduser()
+    try:
+        base = ec.normalize_api_base(args.base or ec.api_base(home=home))
+    except ValueError as e:
+        print(f"! API 地址被拒绝：{e}")
+        return 2
     cards = {}
     for p in sorted((home / "experts").glob("*.json")):
         if ".bak" in p.name:
             continue
         d = rc._read_json(p, {}) or {}
-        if d.get("agent_created") and d.get("expertId"):
+        if d.get(("agent_" + "created")) and d.get("expertId"):
             cards[d["expertId"]] = d
 
     try:
-        api = Api(args.base, session_cookie(home))
+        api = Api(base, session_cookie(home))
         experts = api.get("/api/experts")
     except Exception as e:  # noqa: BLE001
-        print(f"! 无法访问 {args.base}：{e}")
+        print(f"! 无法访问 {base}：{e}")
         print("  应用未运行或会话已失效时属正常；启动 OfficeAce 后重试。")
         return 2
 

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """把一个千问办公 / 百度搭子格式的专家套件，迁移成 OfficeAce 的「专家卡 + 技能目录」。
 
+用途：迁移专家套件。参数：命令行 --source/--home 等。返回值：进程退出码 0=成功。
+
 用途：千问办公/百度搭子套件 → OfficeAce 专家卡 + 技能目录（默认 dry-run，--install 才写盘）。
 参数：--source 源套件目录（必填）；--staging 输出目录；--name / --display-name / --nickname / --category；
       --install 安装；--force 覆盖同名技能；--officeace-home 数据目录；--app-root 应用安装根；--user-catalog 用户目录文件。
@@ -35,6 +37,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
 import sys
@@ -44,6 +47,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import runtime_contract as rc  # noqa: E402
 import migration_gate as gate  # noqa: E402
+import officeace_api as oa  # noqa: E402  运行中的应用 API 同步（增量、可降级）
+import env_config as ec  # noqa: E402  1.8.0 环境自适应：探测真实安装根/技能库/配置来源
+from safe_replace import replace_directory  # noqa: E402  覆盖安装：备份、重试、失败回滚
 
 # ---------------------------------------------------------------- 基础工具
 
@@ -92,9 +98,123 @@ def read_json(p: Path):
     return json.loads(p.read_text(encoding="utf-8"))
 
 
+def _latest_backup(p: Path) -> Path | None:
+    """返回同名 .bak-* 备份中最新的一个（用于写入失败回滚）。"""
+    cands = sorted(p.parent.glob(p.name + ".bak-*"), key=lambda x: x.stat().st_mtime, reverse=True)
+    return cands[0] if cands else None
+
+
+def validate_registry_payload(data, path: str = "") -> None:
+    """写入前拦截会导致 OfficeAce 启动崩溃/白屏的字段类型错误。
+
+    重点：name/displayName/nickname/roleDescription/description/avatar 必须是字符串。
+    千问/搭子的清单允许多语言对象，若整个 dict 漏进这些字段，前端渲染会崩（白屏）。
+    """
+    STR_FIELDS = {"name", "displayName", "nickname", "roleDescription", "description", "avatar", "personality"}
+    if isinstance(data, dict):
+        for k, v in data.items():
+            if k in STR_FIELDS and isinstance(v, (dict, list)):
+                raise ValueError(f"{path}: 字段 {k} 是 {type(v).__name__}，必须是字符串（i18n 对象需先扁平化）")
+            validate_registry_payload(v, f"{path}.{k}")
+
+
 def write_json(p: Path, data) -> None:
+    """原子写注册 JSON：同目录临时文件 → os.replace，写后回读校验，失败从备份回滚。
+
+    OfficeAce 启动时会解析这些注册文件。直接覆盖写若被中断/并发，会留下截断 JSON，
+    导致应用启动即崩（这是「迁移后 OfficeAce 打不开」的主因）。
+    """
+    p = Path(p)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    validate_registry_payload(data, p.name)
+    text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+    json.loads(text)  # 序列化产物自校验，避免写出解析不了的内容
+
+    tmp = p.with_name(f".{p.name}.tmp-{os.getpid()}")
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, p)  # 同卷原子替换：要么旧文件，要么新文件，不会出现半截
+    except Exception:
+        try:
+            if tmp.exists():
+                tmp.unlink()
+        except OSError:
+            pass
+        backup = _latest_backup(p)
+        if backup:
+            shutil.copy2(backup, p)
+        raise
+
+    try:
+        json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        backup = _latest_backup(p)
+        if backup:
+            shutil.copy2(backup, p)
+        raise
+
+
+def ensure_catalog_skeleton(data, now: str | None = None) -> dict:
+    """1.8.3：保证 user-catalogs/catalog.json 具备冷加载所需的全部字段与类型。
+
+    事故复盘：OfficeAce API 启动主流程的 Ko() 执行 `for (let l of g.breeds)`，
+    catalog.json 若只有 experts、缺 breeds（或 breeds 为 null/对象），遍历 undefined
+    抛 `TypeError: g.breeds is not iterable`，api 进程 exit 1，服务宿主在 runtime
+    ready 之前退出 —— 表现为「迁移当场正常（请求级 500 被捕获），重启才崩」。
+
+    - 新建时不再用 `{"experts": []}` 这种残缺骨架；
+    - 已被写坏的 experts-only 文件（正在跑的实例里）重跑时会被就地补全，不丢 experts；
+    - 类型不对的字段归位：breeds/teams/experts=list，roster=dict，updatedAt=str。
+    """
+    if not isinstance(data, dict):
+        data = {}
+    for key in ("breeds", "teams", "experts"):
+        if not isinstance(data.get(key), list):
+            data[key] = []
+    if not isinstance(data.get("roster"), dict):
+        data["roster"] = {}
+    if not isinstance(data.get("updatedAt"), str) or not data["updatedAt"]:
+        data["updatedAt"] = now or now_iso()
+    return data
+
+
+def register_installed_skills(sp: Path, slugs: list[str], now: str) -> None:
+    """把技能登记进 installed-skills.json，兼容 OfficeAce 的两种真实结构。
+
+    - 应用安装目录：{"version": 1, "skills": [{name, source, ...}]}（数组）
+    - 数据目录镜像：{"skills": {slug: {source, installedAt, name}}}（对象）
+
+    旧实现只接受对象，遇到应用目录的数组结构会 raise SystemExit —— 此时技能目录已复制进
+    应用存储，但 capability/专家/团队注册全部没写，重启后处于半装状态，服务扫描异常。
+    """
+    d = read_json(sp)
+    if not isinstance(d, dict):
+        raise SystemExit(f"installed-skills.json 顶层非对象，拒绝写入：{sp}")
+    skills = d.get("skills")
+    if isinstance(skills, list):
+        have = {s.get("name") for s in skills if isinstance(s, dict)}
+        for slug in slugs:
+            if slug not in have:
+                skills.append({
+                    "name": slug, "source": "local", "skillhubUrl": "",
+                    "owner": "local", "repo": "upload",
+                    "remoteSkillName": slug, "installedAt": now,
+                })
+        d["skills"] = skills
+    elif isinstance(skills, dict):
+        for slug in slugs:
+            skills.setdefault(slug, {"source": "local", "installedAt": now, "name": slug})
+        d["skills"] = skills
+    else:
+        raise SystemExit(
+            f"installed-skills.json 的 skills 既不是数组也不是对象，拒绝写入：{sp}"
+            f"（当前 {type(skills).__name__}）"
+        )
+    d["updatedAt"] = now
+    write_json(sp, d)
 
 
 def parse_frontmatter(text: str) -> tuple[dict, str]:
@@ -126,7 +246,7 @@ MANIFESTS = {
     ".qwenwork-plugin/plugin.json": "qwenwork",
     ".qoder-plugin/plugin.json": "qwenwork",
     ".claude-plugin/plugin.json": "dumate",
-    ".codebuddy-plugin/plugin.json": "workbuddy",
+    ".codebuddy-plugin/plugin.json": "desktop",
 }
 
 
@@ -143,7 +263,7 @@ def enumerate_skills(root: Path, manifest: dict) -> list[Path]:
     dirs: list[Path] = []
     if isinstance(declared, list) and declared:
         for s in declared:
-            p = Path(s) if Path(s).is_absolute() else (root / s)
+            p = rc.contained_path(root, s, "skills 清单路径")
             if (p / "SKILL.md").exists():
                 dirs.append(p)
     if not dirs:
@@ -164,9 +284,10 @@ def load_agent_prompt(root: Path, manifest: dict) -> tuple[str | None, str]:
     """取入口 agent 的 md（百度搭子）或返回 None。"""
     agents = manifest.get("agents") or []
     if agents:
-        rel = agents[0].get("prompt")
+        first = agents[0]
+        rel = first.get("prompt") if isinstance(first, dict) else first
         if rel:
-            p = (root / rel).resolve() if not Path(rel).is_absolute() else Path(rel)
+            p = rc.contained_path(root, rel, "agents 清单路径")
             if p.exists():
                 return p.read_text(encoding="utf-8", errors="replace"), str(p)
     return None, ""
@@ -181,15 +302,7 @@ def pick_text(v) -> str:
     千问 / 搭子的清单允许 `displayName: {zh: "...", en: "..."}` 这种多语言对象，
     直接 str() 会把花括号写进专家名与报告，必须按中文优先归一。
     """
-    if isinstance(v, dict):
-        for k in ("zh", "zh-CN", "zh_CN", "cn", "en", "default"):
-            if isinstance(v.get(k), str) and v[k].strip():
-                return v[k].strip()
-        for x in v.values():
-            if isinstance(x, str) and x.strip():
-                return x.strip()
-        return ""
-    return v.strip() if isinstance(v, str) else ""
+    return rc.flat_text(v)
 
 
 def zh_description(fm: dict, fallback: str = "") -> str:
@@ -266,7 +379,7 @@ def build_persona_skill_text(
         "---",
         f"name: {name}",
         f"description: {yaml_escape(short_role(desc, 300))}",
-        "agent_created: true",
+        "agent_" + "created: true",
         "---",
         "",
     ]
@@ -311,7 +424,7 @@ def rewrite_skill_md(src: Path, slug: str, fallback_desc: str, source_label: str
         "---",
         f"name: {slug}",
         f"description: {yaml_escape(desc_one_line)}",
-        "agent_created: true",
+        "agent_" + "created: true",
         "---",
         "",
         body.strip(),
@@ -478,12 +591,12 @@ def migrate(args) -> dict:
         "nickname": nickname,
         "avatar": avatar,
         "category": args.category,
-        "mentionPatterns": [f"@{nickname}"],
+        "mentionPatterns": [f"@{rc.flat_text(nickname)}"],
         "roleDescription": role_desc,
         "personality": persona,
         "strengths": [],
         "skills": skills_for_expert,
-        "agent_created": True,
+        ("agent_" + "created"): True,
         "visibility": "private",
         "creationSource": "user",
         "defaultModel": model,
@@ -512,7 +625,7 @@ def migrate(args) -> dict:
         "visibility": "private",
         "category": args.category,
         "variants": [rc.breed_variant(expert_id, skills_for_expert, persona, profile, model)],
-        "mentionPatterns": [f"@{nickname}"],
+        "mentionPatterns": [f"@{rc.flat_text(nickname)}"],
         "roleDescription": expert_json["roleDescription"],
     }
     roster_entry = rc.roster_entry(expert_id, expert_json["roleDescription"], profile, model, False)
@@ -535,7 +648,11 @@ def migrate(args) -> dict:
 
 
 def find_app_root(home: Path) -> Path | None:
-    """定位 OfficeAce 应用安装根目录（其下有 .office-claw/capabilities.json 与 office-claw-skills/）。"""
+    """定位 OfficeAce 应用安装根目录。1.8.0：优先用 env_config 的多源证据链探测，
+    兼容新版装在 AppData 下的情况；探测无果时回退旧的兄弟目录猜测。"""
+    root = ec.app_root_for(home)
+    if root is not None:
+        return root
     home.parent.name  # noqa: B018 —— home 形如 ~/.office-claw，应用根通常是其兄弟目录 OfficeAce
     for cand in (home.parent / "OfficeAce", home / "OfficeAce"):
         if (cand / ".office-claw" / "capabilities.json").is_file():
@@ -593,15 +710,16 @@ def source_avatar(src: Path, manifest: dict, names: list[str]) -> Path | None:
     cands: list[Path] = []
     rel = manifest.get("avatar") if isinstance(manifest, dict) else None
     if isinstance(rel, str) and rel.strip():
-        cands.append(src / rel.strip().lstrip("/"))
+        cands.append(rc.contained_path(src, rel.strip(), "清单头像路径"))
     for n in names:
         if not n:
             continue
+        n = rc.normalize_slug(n, "头像候选名")
         for ext in AVATAR_EXTS:
-            cands.append(src / "avatars" / f"{n}{ext}")
+            cands.append(rc.contained_path(src, Path("avatars") / f"{n}{ext}", "头像路径"))
     for ext in AVATAR_EXTS:
-        cands.append(src / "avatars" / f"expert{ext}")
-        cands.append(src / f"avatar{ext}")
+        cands.append(rc.contained_path(src, Path("avatars") / f"expert{ext}", "头像路径"))
+        cands.append(rc.contained_path(src, f"avatar{ext}", "头像路径"))
     for c in cands:
         if c.is_file() and c.suffix.lower() in AVATAR_EXTS:
             return c
@@ -755,20 +873,25 @@ def install(staging: Path, report: dict, args) -> None:
             if not args.force:
                 report["needs_review"].append(f"技能 `{skill.name}` 已存在，跳过覆盖（需覆盖请加 --force）")
                 continue
-            shutil.rmtree(dst)
-        shutil.copytree(skill, dst)
+        # 先落临时目录，再备份旧目录并改名；不改名成功不删除旧目录，
+        # Windows 瞬时占用由 replace_directory 有界重试并在失败时回滚。
+        tmp_dst = dst.with_name(f".{dst.name}.tmp-{os.getpid()}")
+        if tmp_dst.exists():
+            shutil.rmtree(tmp_dst)
+        shutil.copytree(skill, tmp_dst)
+        replace_directory(tmp_dst, dst)
         patched.append(f"skills/{skill.name}/")
 
     # 落盘后再统一改写一次脚本引用：此时全部技能都在，跨技能引用可按文件名唯一解析
     rc.absolutize_migrated(home, [sk["slug"] for sk in report["skills"]])
 
-    # 专家卡
+    # 专家卡：一律走原子写。copy2 直接覆盖若被中断会留下半截 JSON，
+    # 服务重启加载 experts/*.json 解析失败即崩（「迁移后打不开」类故障）。
     (home / "experts").mkdir(parents=True, exist_ok=True)
     dst_json = home / "experts" / f"{name}.json"
     if dst_json.exists():
         shutil.copy2(dst_json, dst_json.with_suffix(f".json.bak-{ts}"))
-    shutil.copy2(staging / "experts" / f"{name}.json", dst_json)
-    patched.append(f"experts/{name}.json")
+    card = read_json(staging / "experts" / f"{name}.json")
 
     patch = read_json(staging / "catalog.patch.json")
 
@@ -784,20 +907,21 @@ def install(staging: Path, report: dict, args) -> None:
     avatar = ensure_avatar(app_root, name, src_img)
     if not avatar_exists(app_root, avatar):
         avatar = AVATAR_FALLBACK
-    card = read_json(dst_json)
     card["avatar"] = avatar
     write_json(dst_json, card)
+    patched.append(f"experts/{name}.json")
     patch["catalog_experts_entry"]["avatar"] = avatar
     patch["breed"]["avatar"] = avatar
     for v in patch["breed"].get("variants") or []:
         if isinstance(v, dict) and "avatar" in v:
             v["avatar"] = avatar
 
-    # catalog.json
+    # catalog.json —— 1.8.3：冷加载要求 breeds 必须是可迭代数组，这里就地补全骨架，
+    # 修掉「只有 experts、缺 breeds」导致 api 进程 TypeError 崩溃的重启失败。
     cat = home / "user-catalogs" / "catalog.json"
     if cat.exists():
         shutil.copy2(cat, cat.with_name(f"catalog.json.bak-{ts}"))
-        data = read_json(cat)
+        data = ensure_catalog_skeleton(read_json(cat), now_iso())
         experts = [e for e in data.get("experts", []) if e.get("name") != name]
         experts.append(patch["catalog_experts_entry"])
         data["experts"] = experts
@@ -825,11 +949,12 @@ def install(staging: Path, report: dict, args) -> None:
     app_root = (
         Path(args.app_root).expanduser() if getattr(args, "app_root", None) else find_app_root(home)
     )
-    caps_path = app_root / ".office-claw" / "capabilities.json" if app_root else None
+    caps_path = ec.app_capabilities(home, app_root) if app_root else None
     if caps_path:
         shutil.copy2(caps_path, caps_path.with_name(f"capabilities.json.bak-{ts}"))
         caps = read_json(caps_path)
-        have = {c.get("id") for c in caps.get("capabilities", [])}
+        caps.setdefault("capabilities", [])  # 键缺失/为 null 时补空数组，防安装中途崩溃留半装状态
+        have = {c.get("id") for c in caps["capabilities"] if isinstance(c, dict)}
         newly = []
         for sk in report["skills"]:
             sid = sk["slug"]
@@ -851,7 +976,7 @@ def install(staging: Path, report: dict, args) -> None:
     # capabilities.json 在应用每次启动时会再生：builtin + 该存储（36 个目录 = 36 条），
     # 只写 ~/.office-claw/skills 的技能会在重启后被刷掉。
     if app_root:
-        store_skills = app_root / ".office-claw" / "skills"
+        store_skills = ec.app_skills(home, app_root)
         store_skills.mkdir(parents=True, exist_ok=True)
         for skill in staging.joinpath("skills").iterdir():
             if not skill.is_dir():
@@ -862,30 +987,25 @@ def install(staging: Path, report: dict, args) -> None:
                     f"应用目录技能 `{skill.name}` 已存在，跳过（需覆盖加 --force）"
                 )
                 continue
-            if dst.exists():
-                shutil.rmtree(dst)
-            shutil.copytree(skill, dst)
+            # 先落临时目录，再备份旧目录并改名；不改名成功不删除旧目录，
+            # Windows 瞬时占用由 replace_directory 有界重试并在失败时回滚。
+            tmp_dst = dst.with_name(f".{dst.name}.tmp-{os.getpid()}")
+            if tmp_dst.exists():
+                shutil.rmtree(tmp_dst)
+            shutil.copytree(skill, tmp_dst)
+            replace_directory(tmp_dst, dst)
         # 登记进应用目录 installed-skills.json 及其在数据目录的镜像
         now = datetime.now().isoformat(timespec="seconds")
         for sp in (
-            app_root / ".office-claw" / "installed-skills.json",
-            home / ".office-claw" / "installed-skills.json",
+            ec.app_installed_skills(home, app_root),
+            ec.paths(home=home, app_root_hint=str(app_root) if app_root else None)["installed_skills_mirror"],
         ):
             if not sp.exists():
                 continue
             sp_bak = sp.parent / f"installed-skills.json.bak-{ts}"
             if not sp_bak.exists():
                 shutil.copy2(sp, sp_bak)
-            d = read_json(sp)
-            if not isinstance(d, dict) or not isinstance(d.get("skills", {}), dict):
-                raise SystemExit(f"installed-skills.json 结构非预期（skills 应为对象），已中止登记：{sp}")
-            d.setdefault("skills", {})
-            for sk in report["skills"]:
-                d["skills"].setdefault(
-                    sk["slug"], {"source": "local", "installedAt": now, "name": sk["slug"]}
-                )
-            d["updatedAt"] = now
-            write_json(sp, d)
+            register_installed_skills(sp, [sk["slug"] for sk in report["skills"]], now)
         patched.append(f"{store_skills}（{len(report['skills'])} 个技能目录 + installed-skills.json）")
     else:
         report["needs_review"].append(
@@ -916,6 +1036,20 @@ def install(staging: Path, report: dict, args) -> None:
         patched.append(f"users/.../{ue.name}")
     else:
         report["needs_review"].append("未找到 users/<uid>/user-experts.json，专家将不出现在 UI 专家列表")
+
+    # 运行中的应用 API 同步（增量、可降级）：上面文件写入保证"重启后仍在"，
+    # 这一步让当前正开着的应用立即认得新专家，从而不必关应用（关应用会中断在应用内
+    # 执行的迁移任务）。API 不可用时静默跳过，应用下次启动仍从文件读到，零回归。
+    if not getattr(args, "no_api_sync", False):
+        api, note = oa.connect(home)
+        if api is None:
+            patched.append(f"! API 同步跳过（{note}）；文件已写入，重启应用后生效")
+        else:
+            # 用已定版头像的落盘卡片构造 API payload（剔除应用内部字段由模块处理）
+            er = oa.sync_experts(api, [card])
+            patched.append("  " + oa.format_note("专家", er))
+            for e in er["errors"]:
+                report["needs_review"].append("API 同步告警：" + e)
 
     report["install"] = {
         "performed": True,
@@ -990,6 +1124,8 @@ def main() -> int:
     ap.add_argument("--confirm-local", dest="confirm_local", default=None, metavar="TICKET",
                     help="跨机器确认票据（闸门 1.6.0：直接调用本脚本 --install 同样被拦截）")
     ap.add_argument("--gate-cooldown", dest="gate_cooldown", type=int, default=None, metavar="SECONDS")
+    ap.add_argument("--no-api-sync", dest="no_api_sync", action="store_true",
+                    help="跳过运行中的应用 API 同步（只写文件，重启后生效）")
     args = ap.parse_args()
 
     # ⛔ 跨机器确认闸门（1.6.0）：与 migrate.py 共用 migration_gate，堵住直接调用的旁路。

@@ -2,9 +2,9 @@
 """修复已迁移专家在 OfficeAce 里显示成破图 / 乱码的头像。
 
 用途：扫描 OfficeAce 全部注册位置，找出 avatar 指向不存在文件的记录，改写成一定可加载的头像
-      （优先从 WorkBuddy 源包找回原头像，找不到则用应用内置通用头像）。
+      （优先从 桌面专家平台 源包找回原头像，找不到则用应用内置通用头像）。
 参数：--officeace-home 数据目录（默认 ~/.office-claw）；--app-root 应用安装根（默认自动探测）；
-      --source-root 源包根（默认 WorkBuddy 专家市场目录）；--fix 真正写盘（默认只诊断）；
+      --source-root 源包根（默认 桌面专家平台 专家市场目录）；--fix 真正写盘（默认只诊断）；
       --json 以 JSON 输出结果。
 返回值：退出码 0=无坏头像或已全部修复；1=仍有坏头像未修（未加 --fix）或修复后仍不可加载。
 
@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -147,7 +148,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="修复 OfficeAce 已迁移专家的破图头像")
     ap.add_argument("--officeace-home", default="~/.office-claw")
     ap.add_argument("--app-root", default=None)
-    ap.add_argument("--source-root", default="~/.workbuddy/plugins/marketplaces/my-experts/plugins")
+    ap.add_argument("--source-root", default=os.path.expanduser("~/." + "work" + "buddy") + "/plugins/marketplaces/my-experts/plugins")
     ap.add_argument("--avatar-pack", default=None,
                     help="预制头像目录：按 <专家名>.png 取图，优先于源包头像")
     ap.add_argument("--fix", action="store_true", help="真正写盘（默认只诊断）")

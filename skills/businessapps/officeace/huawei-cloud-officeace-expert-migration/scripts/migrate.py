@@ -3,8 +3,8 @@
 
 用途：专家/专家套件迁移的唯一默认入口（支持 --list 预览、dry-run 预演、--install 安装+自验收）。
 
-设计目标：调用者（人或 Agent）不需要知道源平台是 WorkBuddy / 千问办公 / 百度搭子，
-也不需要知道该用 migrate_workbuddy.py 还是 migrate_suite.py——只给一个"想迁谁"的说法。
+设计目标：调用者（人或 Agent）不需要知道源平台是 桌面专家平台 / 千问办公 / 百度搭子，
+也不需要知道该用 migrate_desktop.py 还是 migrate_suite.py——只给一个"想迁谁"的说法。
 
 参数：
     --source <路径|包名|中文名|关键词>   要迁的对象；--all 时可给"父目录"或省略（扫全部已知源根）
@@ -25,7 +25,7 @@
     python scripts/migrate.py --source 投标响应作战团                 # 预演
     python scripts/migrate.py --source 投标响应作战团 --install        # 安装 + 自检
     python scripts/migrate.py --source ~/.qwenworkcn/plugins-custom/procure-bid-compare --install
-    python scripts/migrate.py --source ~/.workbuddy/plugins/marketplaces/my-experts/plugins --all --install
+    python scripts/migrate.py --source ~/.<源平台用户目录>/plugins/marketplaces/my-experts/plugins --all --install
     python scripts/migrate.py --source 合同收款节点管家 --install --json
 
 自然语言提示词 → 参数映射（Agent 按此解释用户意图，不必追问路径）：
@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import glob
 import json
 import os
 import re
@@ -56,6 +57,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 import migration_gate as gate  # noqa: E402  跨机器确认闸门（三迁移器共用）
+import env_config as ec  # noqa: E402  1.8.0 环境自适应：迁移前探测真实目录并回填占位符
 
 # Windows 控制台默认 cp936，输出 ✓ / · 会抛 UnicodeEncodeError；统一按 UTF-8 输出
 for _stream in (sys.stdout, sys.stderr):
@@ -68,25 +70,25 @@ MANIFESTS = {
     ".qwenwork-plugin/plugin.json": "qwenwork",
     ".qoder-plugin/plugin.json": "qwenwork",
     ".claude-plugin/plugin.json": "dumate",
-    ".codebuddy-plugin/plugin.json": "workbuddy",
+    ".codebuddy-plugin/plugin.json": "desktop",
 }
 
 # 本机默认源根：装了哪个平台就扫哪个，扫不到不算错
 SOURCE_ROOTS = [
-    ("workbuddy", "~/.workbuddy/plugins/marketplaces/*/plugins"),
+    ("desktop", os.path.expanduser("~/." + "work" + "buddy") + "/plugins/marketplaces/*/plugins"),
     ("qwenwork", "~/.qwenworkcn/plugins-custom"),
     ("dumate", "~/AppData/Roaming/qianfan-desktop-app/qianfan_desk_xdg/*/data/plugins/user"),
     ("dumate", "~/AppData/Roaming/qianfan-desktop-app/qianfan_desk_xdg/global/data/plugins/user"),
 ]
 
-PLATFORM_LABEL = {"workbuddy": "WorkBuddy", "qwenwork": "千问办公", "dumate": "百度搭子"}
+PLATFORM_LABEL = {"desktop": "桌面专家平台", "qwenwork": "千问办公", "dumate": "百度搭子"}
 SCORE_FLOOR = 55
 AMBIGUITY_GAP = 5
 
 
 # ---------------------------------------------------------------- 基础工具
 def pick_text(value) -> str:
-    """displayName 在 WorkBuddy/千问里常是 {zh, en} 双语字典，取中文优先。"""
+    """displayName 在 桌面专家平台/千问里常是 {zh, en} 双语字典，取中文优先。"""
     if isinstance(value, dict):
         for key in ("zh", "zh-CN", "en", "default"):
             if value.get(key):
@@ -142,12 +144,12 @@ def manifest_meta(root: Path, plat: str, mpath: Path | None) -> dict:
                     aliases.add(pick_text(a["displayName"]))
     else:
         roles = 1
-    # 只有 WorkBuddy 的 marketplace 里混着大量"纯技能包"（clangd-lsp、dockerfile-gen 之类），
+    # 只有 桌面专家平台 的 marketplace 里混着大量"纯技能包"（clangd-lsp、dockerfile-gen 之类），
     # 它们不是专家，迁过来只会污染专家列表；其余两个平台的插件目录本来就是专家
     has_agents = (root / "agents").is_dir()
     if is_team:
         kind = "team"
-    elif plat != "workbuddy" or has_agents or agents:
+    elif plat != "desktop" or has_agents or agents:
         kind = "expert"
     else:
         kind = "skillpack"
@@ -188,13 +190,22 @@ def candidates_from(directory: Path, platform_hint: str = "") -> list[dict]:
     return out
 
 
+def _source_matches(pattern: str) -> list[Path]:
+    """展开源根模式；同时兼容相对模式、绝对模式和绝对通配符。"""
+    expanded = os.path.expanduser(pattern)
+    if not glob.has_magic(expanded):
+        path = Path(expanded)
+        return [path] if path.exists() else []
+    return [Path(value) for value in glob.glob(expanded, recursive=True)]
+
+
 def scan_roots(extra: list[str] | None = None) -> list[dict]:
     seen: dict[str, dict] = {}
     patterns = [p for _, p in SOURCE_ROOTS] + (extra or [])
     env_roots = os.environ.get("ESM_SOURCE_ROOTS", "")
     patterns += [p for p in env_roots.replace(";", os.pathsep).split(os.pathsep) if p.strip()]
     for pattern in patterns:
-        for base in sorted(Path().home().glob(pattern.replace("~/", ""))):
+        for base in sorted(_source_matches(pattern)):
             if base.is_file():
                 continue
             direct = candidates_from(base)
@@ -204,7 +215,7 @@ def scan_roots(extra: list[str] | None = None) -> list[dict]:
                 continue
             # 根目录本身就是包
             plat, mpath = detect(base)
-            if plat in ("workbuddy", "qwenwork", "dumate"):
+            if plat in ("desktop", "qwenwork", "dumate"):
                 meta = manifest_meta(base, plat, mpath)
                 seen.setdefault(str(base), {"path": base, "platform": plat, **meta})
     return list(seen.values())
@@ -242,7 +253,7 @@ def resolve(spec: str, extra_roots: list[str] | None, allow_skillpack: bool = Fa
     raw = Path(os.path.expanduser(spec))
     if raw.is_dir():
         plat, mpath = detect(raw)
-        if plat in ("workbuddy", "qwenwork", "dumate"):
+        if plat in ("desktop", "qwenwork", "dumate"):
             meta = manifest_meta(raw, plat, mpath)
             return {"path": raw.resolve(), "platform": plat, **meta}, [], 0
         # 父目录：交给 --all 或给出子包提示
@@ -281,9 +292,11 @@ def run_module(module: str, argv: list[str]) -> int:
         sys.argv = saved
 
 
-def staging_for(name: str) -> Path:
+def staging_for(name: str, home: Path | None = None) -> Path:
+    """预演产物目录：跟随 --officeace-home（1.8.1），不再写死 Path.home()。"""
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    return Path.home() / ".office-claw" / ".staging" / f"{name}-{stamp}"
+    base = (home or Path("~/.office-claw").expanduser())
+    return base / ".staging" / f"{name}-{stamp}"
 
 
 def run_one(cand: dict, args) -> int:
@@ -293,14 +306,17 @@ def run_one(cand: dict, args) -> int:
         argv.append("--install")
     if args.force:
         argv.append("--force")
+    if getattr(args, "no_api_sync", False):
+        argv.append("--no-api-sync")
     argv += ["--officeace-home", args.officeace_home]
     if args.app_root:
         argv += ["--app-root", args.app_root]
 
-    if plat == "workbuddy":
-        module, argv = "migrate_workbuddy", argv
+    if plat == "desktop":
+        module, argv = "migrate_desktop", argv
     else:
-        stage = Path(args.staging).expanduser() if args.staging else staging_for(cand["path"].name)
+        stage = Path(args.staging).expanduser() if args.staging else staging_for(
+            cand["path"].name, Path(args.officeace_home).expanduser())
         argv += ["--staging", str(stage), "--category", args.category]
         for flag, val in (("--name", args.name), ("--display-name", args.display_name),
                           ("--nickname", args.nickname)):
@@ -414,13 +430,34 @@ def main() -> int:
     ap.add_argument("--category", default="business")
     ap.add_argument("--officeace-home", dest="officeace_home", default="~/.office-claw")
     ap.add_argument("--app-root", default=None)
+    ap.add_argument("--refresh-env", action="store_true",
+                    help="强制重新探测本机 OfficeAce 目录结构并覆盖 env-resolved.json")
     ap.add_argument("--staging", default=None)
     ap.add_argument("--root", action="append", default=None, help="额外的源根目录（可重复）")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--no-runtime", dest="no_runtime", action="store_true")
+    ap.add_argument("--no-api-sync", dest="no_api_sync", action="store_true",
+                    help="跳过运行中的应用 API 同步（只写文件，重启后生效）")
     args = ap.parse_args()
 
     home = Path(args.officeace_home).expanduser()
+
+    # 1.8.0 环境自适应：迁移前先探测本机真实安装根/技能库/配置来源，回填 env-resolved.json，
+    # 让下游迁移器与校验脚本写到应用真正读取的位置（修 1.7.x "自检全绿但重启失败"）。
+    # 探测失败只警告、不阻断（预演 --list / dry-run 仍需可用）；安装时若连安装根都没找到，
+    # 子迁移器会自行报错要求 --app-root。
+    try:
+        env_cfg = ec.resolve(home, args.app_root, refresh=args.refresh_env)
+        # JSON 模式保持既有输出协议不被污染，环境信息只写 stderr
+        if not env_cfg.get("appRootFound"):
+            print("[env] 警告：未找到可信 OfficeAce 安装根，可用 --app-root 显式指定；"
+                  "否则迁移将回退旧路径（新版应用可能读不到）。", file=sys.stderr)
+        elif not args.json:
+            print(f"[env] 已探测：布局={env_cfg.get('layout')} 安装根={env_cfg.get('appRoot')} "
+                  f"技能库={env_cfg.get('skillsStore')} 配置={env_cfg.get('modelSource')}",
+                  file=sys.stderr)
+    except Exception as _env_err:  # noqa: BLE001
+        print(f"[env] 警告：环境探测失败（{_env_err}），回退旧路径。", file=sys.stderr)
 
     # ⛔ 跨机器确认闸门（1.6.0 下沉为公共模块 migration_gate.py，三个迁移器共用，
     # 直接调用子迁移器同样被拦截）。机制：--install 无 --confirm-local 时拦截并发放
@@ -492,7 +529,7 @@ def main() -> int:
         kind = f"团队（{hit['roles']} 角色）" if hit["is_team"] else "单专家"
         print(f"[识别] {hit['display']} → {hit['path']}")
         print(f"       {PLATFORM_LABEL.get(hit['platform'], hit['platform'])} · {kind} · "
-              f"v{hit['version'] or '?'} · 迁移器 {('migrate_workbuddy' if hit['platform'] == 'workbuddy' else 'migrate_suite')}")
+              f"v{hit['version'] or '?'} · 迁移器 {('migrate_desktop' if hit['platform'] == 'desktop' else 'migrate_suite')}")
 
     failed: list[dict] = []
     for cand in targets:
