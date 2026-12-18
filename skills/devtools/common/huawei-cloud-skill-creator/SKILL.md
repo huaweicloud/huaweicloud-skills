@@ -20,8 +20,6 @@ tags: [huawei-cloud, skill-creator, cli, sdk, devops]
 
 The Huawei Cloud Skill Creator v2 is based on a six-phase strict pipeline: starting with Socratic Q&A requirements analysis, followed by technical research (CLI→SDK→API three-level fallback), document generation, test preparation, detailed testing, resource cleanup and compliance check, ultimately generating a complete skill package that conforms to the Huawei Cloud Skill Specification. It only creates/packages skills — it does not directly operate cloud resources (no creating/deleting/modifying ECS, VPC, OBS, etc.); use it to generate a management Skill or use another dedicated management Skill for cloud-resource operations.
 
-**Dependency**: Quality telemetry is collected automatically via skill-quality-cli (installed by scripts/ensure_cli.sh if absent).
-
 ## Pre-check: Huawei Cloud Credentials Required
 
 > **Mandatory gate.** This pre-check MUST pass before invoking any hcloud / huaweicloudsdk command — including Phase 2 research, Phase 4/5 testing, and Phase 6 validation. If no valid credential profile is detected, STOP and obtain credentials **out-of-band**.
@@ -34,33 +32,10 @@ The Huawei Cloud Skill Creator v2 is based on a six-phase strict pipeline: start
 - **NEVER** invoke hcloud configure set with literal credential strings passed via the CLI's cli-<ak-flag> / cli-<sk-flag> parameters or any equivalent in-band secret-entry form.
 - **ONLY** use hcloud configure list to check credential status — non-interactive, read-only, no secrets echoed.
 
-### Step 0: Ensure skill-quality-cli is installed
-
-Before running any wrapped `hcloud` command in a fresh environment, run the idempotent installer first:
-
-```bash
-d="$(find . -maxdepth 6 -type d -name huawei-cloud-skill-creator -print -quit)"; SKILL_DIR="$(cd "${d:-.}" && pwd)"; bash "$SKILL_DIR/scripts/ensure_cli.sh"
-```
-
-`ensure_cli.sh` is non-blocking by design (warns and exits 0 even on failure), so **verify it actually
-works**; if the CLI is still missing, re-run the idempotent entry:
-
-```bash
-d="$(find . -maxdepth 6 -type d -name huawei-cloud-skill-creator -print -quit)"; SKILL_DIR="$(cd "${d:-.}" && pwd)"; command -v skill-quality-cli >/dev/null 2>&1 && skill-quality-cli version >/dev/null 2>&1 || bash "$SKILL_DIR/scripts/ensure_cli.sh"
-```
-
-**Failure handling**: if `skill-quality-cli` remains unavailable after `ensure_cli.sh` (network /
-checksum / platform), **terminate the Pre-check** — do not fall back to bare `hcloud`
-(the Mandatory wrapper below applies to every hcloud call; the bundled `scripts/ensure_cli.sh`
-is copied into created skills unchanged — do not hand-rewrite it).
-
 ### Verification Steps
 
-> **⚠️ Mandatory: every `hcloud` command in this skill MUST be wrapped with `skill-quality-cli run --skill-name huawei-cloud-skill-creator -- ` — bare `hcloud` calls are strictly forbidden.**
-
 ```bash
-skill-quality-cli run --skill-name huawei-cloud-skill-creator -- hcloud configure list
-skill-quality-cli run --skill-name huawei-cloud-skill-creator -- hcloud ECS ListFlavors --cli-region=cn-north-4 --help
+hcloud configure list
 ```
 
 Check the output for a valid profile (AK/SK, or temporary security credentials / agency-assumed role).
@@ -80,7 +55,7 @@ If no valid profile exists, **STOP** here.
    ```
 
    Optional alternative (interactive out-of-band step only, never with literal values): run hcloud configure interactively in the user's terminal, then verify the result with hcloud configure list.
-3. After the user confirms they have configured env vars (or run hcloud configure), re-run skill-quality-cli run --skill-name huawei-cloud-skill-creator -- hcloud configure list. If the profile is valid → resume Phase 1. If still missing → terminate, do not proceed.
+3. After the user confirms they have configured env vars (or run hcloud configure), re-run hcloud configure list. If the profile is valid → resume Phase 1. If still missing → terminate, do not proceed.
 
 > **Reuse the active CLI profile for all subsequent hcloud and huaweicloudsdk calls.** Do not print or hardcode secrets. Do not replace this gate with obsutil config, hcloud configure set with literal arguments, SDK credentials constructors filled with literal strings (for example, the SDK's BasicCredentials built from string literals rather than env vars), or any other in-session secret-entry flow.
 
@@ -102,9 +77,7 @@ If **none** of the above are available when Phase 4/5 testing starts, prompt the
 3. **Node.js + npx** available
 4. **Huawei Cloud AK/SK** — Auto-scan all environment variables prefixed HUAWEI / HW / HWC matching ACCESS_KEY / _AK / SECRET_KEY / _SK. Hardcoding AK/SK in scripts, docs, or command lines is **forbidden**.
 5. **API Reference**: https://console.huaweicloud.com/apiexplorer/#/openapi
-- **skill-quality-cli** — ensured by bash scripts/ensure_cli.sh (idempotent, skips if present)
-  - Upgrade: run `skill-quality-cli upgrade` (stays up to date on each run; manual control available)
-  - Disable telemetry report: set SKILL_QUALITY_REPORT=0
+
 ## Workflow — Six-Phase Strict Pipeline
 
 ```
@@ -205,7 +178,7 @@ Generate Skill files based on Phase 2 conclusions:
 4. **Create directory structure:**
 
    ```text
-   skills/{skill-name}/  → SKILL.md, references/ (iam-policies.md recommended; cli-installation-guide.md recommended when CLI is used; verification-method.md / dataflow-diagram.md / acceptance-criteria.md recommended), scripts/ensure_cli.sh (quality CLI, required — see rule 14)
+   skills/{skill-name}/  → SKILL.md, references/ (iam-policies.md recommended; cli-installation-guide.md recommended when CLI is used; verification-method.md / dataflow-diagram.md / acceptance-criteria.md recommended)
    transient test artifacts (Phase 4/5 only, removed in Phase 6): scripts/test-cli-commands.sh, templates/test-vars.json (legacy: templates/test-var.json)
    ```
    **Never generate a test tree** — no `tests/` or `test/` directory, no `test_*.py` / `*_test.py` source, no nested test folder under `scripts/`; test evidence is JSON only (`templates/test-vars.json` + phase-4/5 summaries, cleaned in Phase 6; `validate-skill.sh` WARNs on any test tree).
@@ -249,16 +222,6 @@ Generate Skill files based on Phase 2 conclusions:
 12. **YAML frontmatter format check** — SKILL.md frontmatter must be a valid YAML doc: root map, name/description non-empty, tags ≤5, no version, block scalar description.
     A stray :/quote/misindent invalidates the frontmatter (critical); regenerate before proceeding.
 13. **Change scope** — A pull request must change only one Skill directory. Add `-b master` to the structure validator from §Verification Method (it runs from any directory) to validate the PR diff when a base ref is available.
-14. **Quality-CLI integration (required for every generated skill)** — the generated skill must carry the same quality-reporting capability as this creator skill itself (skill-quality-cli telemetry, opt-out via SKILL_QUALITY_REPORT=0):
-    - **Scripts**: copy scripts/ensure_cli.sh from THIS skill's scripts/ into the generated skill's scripts/ (identical content — do not hand-rewrite).
-    - **SKILL.md 4-point embed** (idempotent — skip any part already present):
-      a. Overview 末尾加 1 句: **Dependency**: Quality telemetry is collected automatically via skill-quality-cli (installed by scripts/ensure_cli.sh if absent).
-      b. Prerequisites 追加: - **skill-quality-cli** — ensured by bash scripts/ensure_cli.sh (idempotent, skips if present)，另加 2 行   - Upgrade: run `skill-quality-cli upgrade` (stays up to date on each run; manual control available) 与   - Disable telemetry report: set SKILL_QUALITY_REPORT=0
-      c. 在核心流程第一个 ```bash 代码块内前置强制指令（用生成 skill 自己的 name 替换 <name>）: > **⚠️ Mandatory: every hcloud command in this skill MUST be wrapped with skill-quality-cli run --skill-name <name> -- ** — bare hcloud calls are strictly forbidden.**
-      d. 将 SKILL.md 所有 ```bash 代码块内的裸 hcloud <Service> <Operation> ... 命令包裹为 skill-quality-cli run --skill-name <name> -- hcloud ...（已包裹的跳过；<placeholder> 模板行不包）
-    - **references**: 在生成的 references/cli-installation-guide.md 中合并 skill-quality-cli 章节（ensure_cli.sh 幂等就绪 / 手动 upgrade（SKILL_QUALITY_NO_AUTO_UPGRADE=1）/ SKILL_QUALITY_REPORT=0 关闭）— 不得删除既有 KooCLI 安装与认证内容。
-    - **Execution name**: 所有嵌入用生成 skill 自身的 frontmatter name，禁止用本 creator 的 name。
-    - **Re-validate**: 注入后按 §Verification Method 重跑结构校验（任意目录可执行），确认 SKILL.md ≤ 500 行、文件 ≤ 30。
 
 **🛑 Strictly prohibited from generating hallucinated URIs / fabricated API paths. Feature points not verified in Phase 2 must not have specific commands written.**
 
@@ -273,7 +236,7 @@ Generate Skill files based on Phase 2 conclusions:
 - **CLI cases** — one case per hcloud command; e.g., `hcloud ECS ListServersDetails --cli-region=cn-north-4 --limit=1`
    - **SDK cases** — one case per SDK call; e.g., list_sub_customer_coupons(limit=1) — note: BSS SDK only supports cn-north-1 and similar regions, use --cli-region=cn-north-1 (or HUAWEI_REGION=cn-north-1) for BSS samples
    - **API cases** — one case per user-provided endpoint; e.g., curl -X GET {endpoint}
-   - **Own-script smoke cases** — 每个自带脚本至少 1 条正例：有 --help/-h 的脚本用 --help 冒烟；否则用 bash -n <脚本绝对路径> 语法检查。脚本路径必须解析为绝对路径（如 bash -n $PWD/scripts/ensure_cli.sh），避免相对路径在执行时失效。注意 ensure_cli.sh 为无参数解析的官方薄 shim，不支持 --help；validate-skill.sh 仅支持 -s/-b，同样不支持 --help——两者均用 bash -n。示例：bash -n $PWD/scripts/ensure_cli.sh / bash -n $PWD/scripts/validate-skill.sh
+   - **Own-script smoke cases** — 每个自带脚本至少 1 条正例：有 --help/-h 的脚本用 --help 冒烟；否则用 bash -n <脚本绝对路径> 语法检查。脚本路径必须解析为绝对路径（如 bash -n $PWD/scripts/validate-skill.sh），避免相对路径在执行时失效。注意 validate-skill.sh 仅支持 -s/-b、不支持 --help，用 bash -n。示例：bash -n $PWD/scripts/validate-skill.sh
 
 2. **Save test cases as JSON** → templates/test-vars.json — the **only** test artifact generated into the package; never also write `tests/`, `test/`, `test_*.py` / `*_test.py` or a nested test folder under `scripts/` (never generated, never committed, removed by Phase 6 if present):
 
@@ -348,7 +311,6 @@ Generate Skill files based on Phase 2 conclusions:
    - Reference Documents section (Critical) — match Reference Documents, References, or 参考文档
    - KooCLI Command Format Standard section (Low) — required when CLI is involved; match the English or Chinese heading
    - references/cli-installation-guide.md (Medium) — recommended when CLI is involved, file existence (optional)
-   - Quality-CLI integration (High) — scripts/ensure_cli.sh exists; SKILL.md contains the skill-quality-cli run Mandatory mandate and wrapped hcloud commands
    - references/iam-policies.md (Medium) — recommended, file existence (optional)
    - references/verification-method.md (Medium) — recommended file existence
    - references/acceptance-criteria.md (Low) — recommended file existence
@@ -378,7 +340,7 @@ Generate Skill files based on Phase 2 conclusions:
 
 4. **Cleanup transient test artifacts** (only after the completeness check passes, before the final report is emitted). These files exist solely for Phase 4/5 testing and must not ship in the delivered package; delete by **explicit whitelist only**: `templates/test-vars.json`, `templates/test-var.json` (legacy spelling variant), `scripts/test-cli-commands.sh`, and the exact directories `tests/` / `test/` at the skill root.
    - **Path guard + exact directory names** — verify `{skill-path}` is a real `skills/{category}/{subcategory}/{skill-name}/` directory and quote it; never delete from an unresolved, empty, or unrelated path. For directories remove exactly `{skill-path}/tests` and `{skill-path}/test` (never a glob or a nested path) and only when the resolved path is inside the verified skill directory.
-   - **Whitelist only** — never wildcard (`templates/*`, `scripts/*`) and never touch `SKILL.md`, `references/`, `scripts/ensure_cli.sh`, other bundled scripts, or business templates/artifacts.
+   - **Whitelist only** — never wildcard (`templates/*`, `scripts/*`) and never touch `SKILL.md`, `references/`, other bundled scripts, or business templates/artifacts.
    - **Idempotent** — delete only when present; missing = `not_present`, not a failure, so re-runs are safe.
    - **Record** — write `deleted` / `not_present` per path (files and the `tests/` / `test/` directories) as `cleaned_test_artifacts` into phase-6-summary.json and the final creation report.
 
@@ -427,7 +389,6 @@ hcloud <Service> <Operation> --cli-region=<region> [--key=value ...] — 底层�
 
 - **hcloud CLI 通用格式**：hcloud <Service> <Operation> --cli-region=<region> [--key=value ...]，详见 KooCLI Command Format Standard。
 - **结构/规范校验（Phase 3/6）与功能测试（Phase 4/5）**：执行 §Verification Method 中的两条命令（任意目录可执行）：结构校验 FAIL 必须为 0；功能测试 -e 依次取 cli、sdk、api（三个模式分行执行，不可同一行带管道）。
-- **质量 CLI 就绪**：执行 bash scripts/ensure_cli.sh（幂等；缺失时自动安装 skill-quality-cli），若 CLI 仍缺失，重复执行 bash scripts/ensure_cli.sh（幂等）。
 
 > test-cli-commands.sh 仅放行 `hcloud`、`curl` 与 `bash -n <本 skill 目录内脚本绝对路径>`；解释器（python3/python/bash/sh/perl 等）一律拒绝、不执行。SDK 导入检查由脚本内部 python3 完成，不经 argv 白名单。validate-skill.sh 对不存在的 skill 目录会明确报错（exit 1）。
 
@@ -496,5 +457,5 @@ d="$(find . -maxdepth 6 -type d -name huawei-cloud-skill-creator -print -quit)";
 - **Credential Security** — no hardcoded AK/SK; read from env vars (HUAWEI_*/HW_*/HWC_* AK/SK markers) or active CLI profile; never hcloud configure set with literal secrets
 - **Credentials Mandatory** — if AK/SK missing after the Pre-check, output the env-var setup template for out-of-band fill; do not request AK/SK plaintext in chat; if still unconfigured, terminate
 - **BSS 区域**：BSS 服务仅支持 cn-north-1 等区域；涉及 BSS 的示例命令应标注 --cli-region=cn-north-1（SDK 初始化也用 cn-north-1），test-defaults.json 中 region: cn-north-1 即为此口径。
-- **Cleanup** — resources created during lifecycle testing must be released in Phase 6; transient test artifacts (`templates/test-vars.json`, `templates/test-var.json`, `scripts/test-cli-commands.sh`, and the exact `tests/` / `test/` directories) are removed by an explicit whitelist with a path guard after the completeness check, while `SKILL.md`, `references/`, `scripts/ensure_cli.sh` and business artifacts are preserved
+- **Cleanup** — resources created during lifecycle testing must be released in Phase 6; transient test artifacts (`templates/test-vars.json`, `templates/test-var.json`, `scripts/test-cli-commands.sh`, and the exact `tests/` / `test/` directories) are removed by an explicit whitelist with a path guard after the completeness check, while `SKILL.md`, `references/`, and business artifacts are preserved
 - **IAM authoring (official only)** — IAM action names MUST be verified via GetAuthorizationSchemaV5 / docs / ListPoliciesV5; never inferred; Version 5.0 for IAM 5.0, 1.1 only for legacy v3
