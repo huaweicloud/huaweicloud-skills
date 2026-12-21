@@ -1,0 +1,11 @@
+# Python dependencies for huawei-cloud-obs-bucket-monitoring
+# Install: pip install -r requirements.txt (or python3 -m pip install -r requirements.txt)
+# Versions are intentionally unpinned (loose) for cross-environment compatibility.
+esdk-obs-python
+huaweicloudsdkcore
+huaweicloudsdkces
+huaweicloudsdkcts
+huaweicloudsdklts
+huaweicloudsdkiam
+huaweicloudsdkfunctiongraph
+huaweicloudsdkeg

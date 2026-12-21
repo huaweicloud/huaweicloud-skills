@@ -1,0 +1,29 @@
+{
+  "test_cases": [
+    {"id": "TC-01", "name": "F1 CES metrics query (read-only)", "command": "python3 scripts/obs_ces_metrics.py metrics --bucket {bucket} --region {region} --minutes 60", "expected": "JSON datapoints for 5 SYS.OBS metrics; ces.0047 means missing project_id (set HW_PROJECT_ID and retry), not an environment limitation"},
+    {"id": "TC-02", "name": "F5 CES alarm rules query (read-only)", "command": "python3 scripts/obs_ces_metrics.py alarms --region {region}", "expected": "JSON sys_obs_alarm_rules array (empty acceptable)"},
+    {"id": "TC-03", "name": "F2 bucket logging config query (read-only)", "command": "python3 scripts/obs_bucket_logging.py get --bucket {bucket}", "expected": "JSON logging_enabled true/false with target bucket/prefix"},
+    {"id": "TC-04", "name": "F3 set logging WITHOUT --confirm must be refused (guard test)", "command": "python3 scripts/obs_bucket_logging.py set --bucket {bucket} --target-bucket {log_bucket} --target-prefix log/", "expected": "exit code 3, [DENIED] MUTATING operation message"},
+    {"id": "TC-05", "name": "F3 set logging WITH --confirm on temp test bucket (MUTATING, pre-authorized)", "command": "python3 scripts/obs_bucket_logging.py set --bucket {test_bucket} --target-bucket {test_bucket} --target-prefix log/ --confirm", "expected": "status OK; verifiable via TC-06"},
+    {"id": "TC-06", "name": "F2 verify logging config after set (read-only)", "command": "python3 scripts/obs_bucket_logging.py get --bucket {test_bucket}", "expected": "logging_enabled=true, target_bucket={test_bucket}, target_prefix=log/"},
+    {"id": "TC-07", "name": "F4 CTS system traces query (read-only)", "command": "python3 scripts/obs_cts_lts_query.py traces --bucket {bucket} --trace-type system --minutes 1440", "expected": "JSON traces array (empty acceptable)"},
+    {"id": "TC-08", "name": "F4 CTS data traces query (read-only)", "command": "python3 scripts/obs_cts_lts_query.py traces --bucket {bucket} --trace-type data --minutes 1440", "expected": "JSON traces array; empty means data-event tracking not enabled (record, not fail)"},
+    {"id": "TC-09", "name": "F6 Remote-IP analysis on temp bucket log prefix (read-only)", "command": "python3 scripts/obs_bucket_log_analyzer.py analyze --bucket {test_bucket} --prefix log/ --top 10", "expected": "report JSON; no log objects yet is acceptable (logging just enabled, minutes-level latency)"},
+    {"id": "TC-10", "name": "F6 log parsing unit check with synthetic log line (offline)", "command": "python3 -c \"import sys; sys.path.insert(0,'scripts'); from obs_bucket_log_analyzer import parse_log_line; r=parse_log_line('owner bucket [24/Nov/2026:10:00:00 +0000] 10.1.1.1 anon reqid GET.OBJECT key \\\"GET /key HTTP/1.1\\\" 200 - 1024 2048 5 3 \\\"-\\\" \\\"curl/8.0\\\" - - STANDARD - \\\"-\\\" - -'); assert r and r['remote_ip']=='10.1.1.1' and r['status']=='200', r; print('parse OK')\"", "expected": "parse OK"},
+    {"id": "TC-11", "name": "F8 LTS search against non-existent group (dependency error handling)", "command": "python3 scripts/obs_cts_lts_query.py lts-search --group-id 00000000-0000-0000-0000-000000000000 --stream-id 00000000-0000-0000-0000-000000000000 --minutes 30", "expected": "error JSON with F7 dependency hint (LTS may be unavailable in intranet env - record as limitation)"},
+    {"id": "TC-12", "name": "Script smoke: obs_ces_metrics.py --help", "command": "python3 scripts/obs_ces_metrics.py --help", "expected": "usage text, exit 0"},
+    {"id": "TC-13", "name": "Script smoke: obs_bucket_logging.py --help", "command": "python3 scripts/obs_bucket_logging.py --help", "expected": "usage text, exit 0"},
+    {"id": "TC-14", "name": "Script smoke: obs_cts_lts_query.py --help", "command": "python3 scripts/obs_cts_lts_query.py --help", "expected": "usage text, exit 0"},
+    {"id": "TC-15", "name": "Script smoke: obs_bucket_log_analyzer.py --help", "command": "python3 scripts/obs_bucket_log_analyzer.py --help", "expected": "usage text, exit 0"},
+    {"id": "TC-16", "name": "Script smoke: ensure_cli.sh syntax check", "command": "bash -n scripts/ensure_cli.sh", "expected": "exit 0"},
+    {"id": "TC-17", "name": "Temp test bucket lifecycle: create (pre-authorized)", "command": "python3 -c \"import os; from obs import ObsClient; c=ObsClient(access_key_id=os.environ['HW_ACCESS_KEY'], secret_access_key=os.environ['HW_SECRET_KEY'], server='https://{endpoint}'); r=c.createBucket('{test_bucket}'); print('create status:', r.status); assert r.status < 300, r.errorMessage\"", "expected": "create status 200 (bucket relay-skill-test-<timestamp>)"},
+    {"id": "TC-18", "name": "Temp test bucket lifecycle: verify exists (read-only)", "command": "python3 -c \"import os; from obs import ObsClient; c=ObsClient(access_key_id=os.environ['HW_ACCESS_KEY'], secret_access_key=os.environ['HW_SECRET_KEY'], server='https://{endpoint}'); r=c.headBucket('{test_bucket}'); print('head status:', r.status); assert r.status == 200, r.status\"", "expected": "head status 200"},
+    {"id": "TC-19", "name": "Temp test bucket lifecycle: delete (cleanup, pre-authorized)", "command": "python3 -c \"import os; from obs import ObsClient; c=ObsClient(access_key_id=os.environ['HW_ACCESS_KEY'], secret_access_key=os.environ['HW_SECRET_KEY'], server='https://{endpoint}'); r=c.deleteBucket('{test_bucket}'); print('delete status:', r.status); assert r.status < 300, r.errorMessage\"", "expected": "delete status 204/200; verified gone by headBucket 404"}
+  ],
+  "test_variables": {
+    "region": "cn-north-4",
+    "endpoint": "obs.cn-north-4.myhuaweicloud.com",
+    "test_bucket": "relay-skill-test-<timestamp>",
+    "note": "{bucket} for read-only tests uses the temp test bucket or an existing user bucket. Adjust region/endpoint to the actual test environment (defaults shown for public cloud; intranet HCSO uses cn-north-7 / obs.cn-north-7.ulanqab.huawei.com)"
+  }
+}
