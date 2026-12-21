@@ -1,0 +1,4 @@
+{
+  "RA2:scripts\\ensure_cli.sh:50": "skill-quality-cli 官方安装脚本标准行为: 安装目录 mkdir, 非 session persistence 后门(与仓库 8 个已发布 skill 的安装脚本一致)",
+  "EA2:SKILL.md:21": "只读查询(get-*)无需确认是文档对读操作安全性的正当说明, 非自主决策风险; 所有写操作(set-*)均强制 --yes 二次确认"
+}
