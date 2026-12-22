@@ -46,11 +46,15 @@ python3 infer_api.py --region R --project-id PID call list_infer_service_tags --
 python3 infer_api.py --region R --project-id PID call list_infer_api_keys --query limit=50
 ```
 
-## 运行日志（LTS，免 Cookie）
+## 运行日志（LTS / V2 `/log` WebSocket，service-log 自动路由）
 ```bash
-python3 infer_api.py --region R --project-id PID service-logs SID --minutes 15 --limit 100
-# 指定关键字 / 正序
-python3 infer_api.py --region R --project-id PID service-logs SID --keyword ERROR --no-desc
+# 自动：已开启 LTS 走 LTS，否则走 /log WebSocket
+python3 infer_api.py --region R --project-id PID service-log SID
+# 强制 LTS（可按关键字/时间窗）
+python3 infer_api.py --region R --project-id PID service-log SID --source lts --minutes 15 --keyword ERROR
+# 强制 WebSocket（持续跟随 / 指定真实 pod）
+python3 infer_api.py --region R --project-id PID service-log SID --source ws --follow
+python3 infer_api.py --region R --project-id PID service-log SID --source ws --pod-name POD
 ```
 
 ## 预演（不联网、无需 token）

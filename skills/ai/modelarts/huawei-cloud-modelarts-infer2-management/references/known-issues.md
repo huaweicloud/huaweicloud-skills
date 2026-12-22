@@ -29,9 +29,9 @@
 - 现象：容器已 `Application startup complete`，但 `list_infer_deployment_instances` 报 `PENDING/ABNORMAL`、`running_pod_count=0`；且返回的 `pod_name` 不是真实 k8s pod 名。
 - 处理：不要用该接口判断"是否真的在服务"；判活以 LTS 日志/推理端点为准。**列 instances/pods 的 `name` 用「部署ID」**（不是部署显示名 group-0）。
 
-## 7. 运行日志接口 `/v2/.../logs` 404
-- 现象：`GET /v2/{project_id}/services/{id}/logs` → `404 APIGW.0101`（未发布）。
-- 处理：运行日志走 **LTS**：服务开 `lts_strategy=AUTO_CREATE` + `log_configs STDOUT ON` 后，用 `service-logs`（hcloud `LTS ListLogs`）查询。console 的 WebSocket 日志需浏览器 Cookie，不纳入本 skill。
+## 7. 运行日志：复数 `/logs` 404，真实为单数 `/log`（WebSocket）；LTS 保留
+- 现象：`GET /v2/{project_id}/services/{id}/logs`（复数）→ `404 APIGW.0101`（不存在）。
+- 处理：运行日志真实接口是 **`/log`（单数）WebSocket**（AK/SK 握手，含部署中）。`service-log` 自动路由：服务已开启 LTS（`lts_strategy`/`log_configs STDOUT ON`）→ 走 LTS（hcloud `LTS ListLogs`）；未开启 → 走 `/log` WebSocket。`--source auto|lts|ws` 可强制。
 
 ## 8. 扩缩容字段/方法
 - 正确：`update_infer_deployment_scale` 是 **PUT**，body `{"count": N}`（**不是 `replicas`**），路径变量 `deployment_name`。
@@ -42,3 +42,8 @@
 ## 10. 鉴权 401
 - `401 decrypt token fail`：token 被截断/含非法字符 → 完整重新获取（正则提取、走 600 文件）。
 - `400 ModelArts.6400 getProject() is null`：用了 domain scope 或 project_name 错误 → 改 project scope + 正确 PROJECT_NAME。
+
+
+## 11. 运行日志 LTS 有入库延迟，部署早期查询为空
+- 现象：新建/刚启动的服务已开启 LTS，但 `hcloud LTS ListLogs` 早期几分钟返回空（日志尚未入库），用 LTS 取日志"看起来没日志"。
+- 处理：LTS 入库有延迟，**部署早期优先用 V2 `/log` WebSocket 实时跟随**（`service-log --follow --auto-retry` 的 auto 会先探测 LTS，空则自动回退 WS；或显式 `--source ws`）。服务稳定运行后再用 LTS 查询/增量轮询。

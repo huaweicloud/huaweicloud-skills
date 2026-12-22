@@ -18,7 +18,7 @@
 - [ ] 只读接口（list/show/events/flavors）在真实账号返回 HTTP 200。
 - [ ] 创建接口能通过校验（补齐 auth_type/upgrade_config、去掉 image.id 后 HTTP 200）。
 - [ ] 扩缩容走 PUT + body `{count}`。
-- [ ] `service-logs` 在服务开启 LTS 后能查到真实运行日志（免 Cookie）。
+- [ ] `service-log`：服务开启 LTS 时走 LTS、未开启时走 V2 `/log` WebSocket，均能查到真实运行日志（含部署中）。
 - [ ] 删除走 `batch_delete_infer_services`。
 
 ## 安全

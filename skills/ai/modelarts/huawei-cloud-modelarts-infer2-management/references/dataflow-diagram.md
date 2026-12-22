@@ -22,13 +22,22 @@ sequenceDiagram
     A-->>U: 展示（写操作先 --dryrun + 确认）
 ```
 
-## 运行日志链路（LTS）
+## 运行日志链路（LTS / V2 `/log` WebSocket 双通道，service-log 自动路由）
+
+**LTS 分支（服务已开启 LTS 上报）**
 ```mermaid
 flowchart LR
     P[容器 stdout/stderr] -->|服务开启 LTS 上报| L[LTS 日志组/流: Inf-<服务id>-...]
-    L -->|hcloud LTS ListLogs| S[service-logs 子命令]
+    L -->|hcloud LTS ListLogs| S[service-log（LTS 分支）]
     S --> A[Agent 展示日志]
-    note[前提: update_infer_service lts_strategy=AUTO_CREATE + log_configs STDOUT ON]
+```
+**WebSocket 分支（未开启 LTS）**
+```mermaid
+flowchart LR
+    P2[容器 stdout/stderr] -->|Pod 运行/部署中| G[modelarts.{region} /v2/.../services/{sid}/log]
+    G -->|WebSocket 帧| S2[service-log（WS 分支）]
+    S2 --> A2[Agent 展示日志]
+    note2[AK/SK 握手；三级定位 部署/实例/真实 pod]
 ```
 
 ## 鉴权决策

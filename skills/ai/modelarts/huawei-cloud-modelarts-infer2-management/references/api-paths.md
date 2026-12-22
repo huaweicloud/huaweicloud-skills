@@ -78,4 +78,4 @@
 - 扩缩容 `update_infer_deployment_scale`：PUT，body `{"count":N}`，路径变量 `deployment_name`。
 - 删除服务无单条，用 `batch_delete_infer_services`（`POST /services/delete`，body `{"service_ids":[...]}`）。
 - 创建/更新服务 `workspace_id` 放 body 顶层；GET 查询需 `X-Workspace-Id` 头 + `?workspaceId=&workspace_id=` 双参数。
-- 列表 instances/pods 的 `name` 用**部署ID**；服务日志走 LTS（`service-logs`=hcloud LTS ListLogs）。
+- 列表 instances/pods 的 `name` 用**部署ID**；运行日志 `service-log` 自动路由——已开启 LTS 走 LTS（hcloud LTS ListLogs），否则走 V2 `/log`（单数）WebSocket（AK/SK 握手，含部署中）。

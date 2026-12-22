@@ -18,7 +18,7 @@ query_params/header_params/body_type）。一个通用传输层 + 命令层覆�
   python3 infer_api.py --project-id <PID> call show_infer_service --service-id <SID>
   python3 infer_api.py --project-id <PID> call update_infer_deployment_scale \
       --service-id <SID> --deployment-name <DN> --body-json '{"count":2}'
-  python3 infer_api.py --project-id <PID> service-logs <SID> --limit 50
+  python3 infer_api.py --project-id <PID> service-log <SID> [--source auto|lts|ws]
   python3 infer_api.py --dryrun --project-id <PID> call create_infer_service --body-file body.json
 """
 import argparse
@@ -153,7 +153,7 @@ class ApiClient:
         return self._do_request(method, url, h, data)
 
     def raw_get(self, path, query, headers=None):
-        """raw REST GET（补 SDK 缺的 /logs 等）。返回解析后的 JSON。"""
+        """raw REST GET（补 SDK 缺的接口）。返回解析后的 JSON。"""
         query = query or {}
         if self.dryrun:
             from urllib.parse import urlencode
@@ -297,20 +297,11 @@ def _find_lts_stream(client, sid):
     return None, None
 
 
-def cmd_service_logs(args, cat, client):
-    """服务运行日志 —— 通过 LTS 查询（纯 AK/SK，无需 Cookie）。
-    前提：服务已开启 LTS 上报（update_infer_service: lts_strategy=AUTO_CREATE,
-          log_configs type=STDOUT status=ON），系统会自动建日志流。
-    依赖 KooCLI(hcloud) 的 LTS ListLogs。"""
+def _run_lts_logs(client, args, gid, strm):
+    """执行 LTS 查询并打印运行日志（service-log 的 LTS 分支；需 KooCLI(hcloud)）。
+    前提：服务已开启 LTS 上报（update_infer_service: lts_strategy=AUTO_CREATE, log_configs type=STDOUT status=ON）。"""
     import time
     import subprocess
-    gid, strm = args.log_group_id, args.log_stream_id
-    if not (gid and strm):
-        gid, strm = _find_lts_stream(client, args.service_id)
-    if not (gid and strm):
-        sys.exit("[错误] 未找到该服务的 LTS 日志流。请确认服务已开启 LTS 上报"
-                 "（lts_strategy=AUTO_CREATE, log_configs {type:STDOUT,status:ON}），"
-                 "或用 --log-group-id/--log-stream-id 显式指定。")
     region = args.region or _region_of(client)
     if not region:
         sys.exit("[错误] 需要 --region（LTS 查询需要区域）")
@@ -323,7 +314,7 @@ def cmd_service_logs(args, cat, client):
            "--cli-output=json"]
     if client.project_id:
         cmd.append(f"--cli-project-id={client.project_id}")
-    if args.keyword:
+    if getattr(args, "keyword", None):
         cmd.append(f"--keywords={args.keyword}")
     print(f"[LTS] {region} group={gid} stream={strm} 最近{args.minutes}分钟", file=sys.stderr)
     try:
@@ -343,6 +334,372 @@ def cmd_service_logs(args, cat, client):
     for it in logs:
         line = it.get("content") if isinstance(it, dict) else it
         print(str(line).rstrip("\n"))
+
+
+def _resolve_ws_targets(client, args):
+    """V2 /log WebSocket 用的三级定位：instance_group(=部署 service_group_name) / instance_name / 真实 pod_name。
+    复用 catalog 接口：list_infer_deployments -> list_infer_deployment_instances -> list_infer_deployment_pods。"""
+    dep = None
+    ig = getattr(args, "deployment_name", None)
+    inst = getattr(args, "instance_name", None)
+    pod = getattr(args, "pod_name", None)
+    if not (ig and inst and pod):
+        dps = client.call("list_infer_deployments", path_args={"service_id": args.service_id}, query={"limit": "50"})
+        items = (dps.get("data") if isinstance(dps, dict) else dps) or []
+        if not items:
+            sys.exit("[错误] 未找到部署单元（deployments）；请确认服务存在部署。")
+        dep = items[0]
+    dep_id = (dep or {}).get("id") or ig
+    instance_group = ig or (dep or {}).get("service_group_name") or (dep or {}).get("infer_name") or dep_id
+    if not inst:
+        ins = client.call("list_infer_deployment_instances",
+                          path_args={"id": args.service_id, "name": dep_id}, query={"limit": "50"})
+        lst = (ins.get("data") if isinstance(ins, dict) else ins) or []
+        if not lst:
+            sys.exit("[错误] 未找到实例（instances）。")
+        inst = lst[0].get("instance_name") or lst[0].get("name")
+    if not pod:
+        ps = client.call("list_infer_deployment_pods",
+                         path_args={"id": args.service_id, "deployment_name": dep_id, "name": inst},
+                         query={"limit": "50"})
+        pl = (ps.get("data") if isinstance(ps, dict) else ps) or []
+        if not pl:
+            sys.exit("[错误] 未找到 Pod；服务可能尚未调度出 Pod。")
+        m = next((p for p in pl if str(p.get("pod_role_name")).lower() == "master"), None)
+        sel = m or pl[0]
+        pod = sel.get("pod_name") or sel.get("name")
+    return instance_group, inst, pod
+
+
+def _ws_handshake_headers(client, path, query):
+    """生成 V2 /log WebSocket 握手鉴权头，复用 ApiClient 的 AK/SK 签名通道（SDK-HMAC-SHA256）。
+    返回 (headers, uri)：aksk 时 uri 为已签名 path?query，bearer 时 uri 为 None。"""
+    if client.auth_mode == "aksk":
+        from urllib.parse import urlparse
+        from huaweicloudsdkcore.auth.credentials import BasicCredentials
+        from huaweicloudsdkcore.signer.signer import Signer
+        from huaweicloudsdkcore.sdk_request import SdkRequest
+        u = urlparse(client.endpoint)
+        h = {"Host": u.netloc}
+        if client.security_token:
+            h["X-Security-Token"] = client.security_token
+        req = SdkRequest(method="GET", schema=u.scheme, host=u.netloc, resource_path=path,
+                         query_params=list(query.items()), header_params=h, body=None)
+        signed = Signer(BasicCredentials(ak=client.ak, sk=client.sk, project_id=client.project_id)).sign(req)
+        return dict(signed.header_params), signed.uri
+    h = {}
+    if client.token:
+        h["Authorization"] = f"Bearer {client.token}"
+    return h, None
+
+
+def _run_ws_logs(client, args):
+    """V2 /log（单数）WebSocket 拉取运行日志（AK/SK 握手；含部署中）。"""
+    import json as _json
+    try:
+        import websocket  # websocket-client
+    except ImportError:
+        sys.exit("[错误] 需要 websocket-client（WebSocket 取日志）：pip install websocket-client")
+    from urllib.parse import urlencode
+    region = args.region or _region_of(client)
+    if not region:
+        sys.exit("[错误] 需要 --region（WebSocket 日志需要区域）")
+    ig, inst, pod = _resolve_ws_targets(client, args)
+    path = f"/v2/{client.project_id}/services/{args.service_id}/log"
+    query = {"instance_group": ig, "instance_name": inst, "pod_name": pod,
+             "follow": "true" if getattr(args, "follow", False) else "false",
+             "tailLines": str(getattr(args, "tail_lines", 200))}
+    headers, uri = _ws_handshake_headers(client, path, query)
+    host = f"modelarts.{region}.myhuaweicloud.com"
+    ws_url = f"wss://{host}{uri}" if uri else f"wss://{host}{path}?{urlencode(query)}"
+    if client.dryrun:
+        print(f"[dryrun] WSS {ws_url}")
+        print("[dryrun] headers: " + _json.dumps({k: "***" for k in headers}, ensure_ascii=False))
+        print(f"[dryrun] 定位: instance_group={ig} instance_name={inst} pod={pod}")
+        return
+    print(f"[WS] {region} service={args.service_id} pod={pod} follow={getattr(args, 'follow', False)}", file=sys.stderr)
+    hdr = [f"{k}: {v}" for k, v in headers.items() if k.lower() != "host"]
+    try:
+        ws = websocket.create_connection(ws_url, header=hdr, timeout=args.timeout, suppress_origin=True)
+    except websocket.WebSocketBadStatusException as e:
+        sys.exit(f"[错误] WebSocket 握手失败：HTTP {getattr(e, 'status_code', '?')}（检查 pod_name/服务状态/权限）")
+    except Exception as e:
+        sys.exit(f"[错误] WebSocket 连接失败：{e}")
+    try:
+        while True:
+            try:
+                m = ws.recv()
+            except Exception:
+                break
+            if m in (None, "", b"", "disconnect", b"disconnect"):
+                break
+            if isinstance(m, (bytes, bytearray)):
+                m = m.decode("utf-8", "ignore")
+            print(str(m).rstrip("\n"))
+    except KeyboardInterrupt:
+        pass
+    finally:
+        try:
+            ws.close()
+        except Exception:
+            pass
+
+
+def _resolve_ws_targets_soft(client, args):
+    """同 _resolve_ws_targets，但资源未就绪时抛 RuntimeError（供持续跟随循环重试），不直接退出。"""
+    ig = getattr(args, "deployment_name", None)
+    inst = getattr(args, "instance_name", None)
+    pod = getattr(args, "pod_name", None)
+    dep = {}
+    if not (ig and inst and pod):
+        dps = client.call("list_infer_deployments", path_args={"service_id": args.service_id}, query={"limit": "50"})
+        items = (dps.get("data") if isinstance(dps, dict) else dps) or []
+        if not items:
+            raise RuntimeError("部署单元(deployment)尚未创建")
+        dep = items[0]
+    dep_id = dep.get("id") or ig
+    instance_group = ig or dep.get("service_group_name") or dep.get("infer_name") or dep_id
+    if not inst:
+        ins = client.call("list_infer_deployment_instances",
+                          path_args={"id": args.service_id, "name": dep_id}, query={"limit": "50"})
+        lst = (ins.get("data") if isinstance(ins, dict) else ins) or []
+        if not lst:
+            raise RuntimeError("实例(instance)尚未创建")
+        inst = lst[0].get("instance_name") or lst[0].get("name")
+    if not pod:
+        ps = client.call("list_infer_deployment_pods",
+                         path_args={"id": args.service_id, "deployment_name": dep_id, "name": inst},
+                         query={"limit": "50"})
+        pl = (ps.get("data") if isinstance(ps, dict) else ps) or []
+        if not pl:
+            raise RuntimeError("Pod 尚未创建/调度")
+        m = next((p for p in pl if str(p.get("pod_role_name")).lower() == "master"), None)
+        sel = m or pl[0]
+        pod = sel.get("pod_name") or sel.get("name")
+    return instance_group, inst, pod
+
+
+def _open_ws_once(client, args):
+    """解析 deployment/instance/pod 并建立一次已签名的 V2 /log WebSocket 连接。
+    成功返回 (ws, pod)；资源未就绪/握手 400 时抛异常，由调用方决定重试。"""
+    import websocket
+    from urllib.parse import urlencode
+    ig, inst, pod = _resolve_ws_targets_soft(client, args)
+    path = f"/v2/{client.project_id}/services/{args.service_id}/log"
+    query = {"instance_group": ig, "instance_name": inst, "pod_name": pod,
+             "follow": "true" if getattr(args, "follow", False) else "false",
+             "tailLines": str(getattr(args, "tail_lines", 200))}
+    headers, uri = _ws_handshake_headers(client, path, query)
+    region = args.region or _region_of(client)
+    if not region:
+        raise RuntimeError("需要 --region（WebSocket 日志需要区域）")
+    host = f"modelarts.{region}.myhuaweicloud.com"
+    ws_url = f"wss://{host}{uri}" if uri else f"wss://{host}{path}?{urlencode(query)}"
+    hdr = [f"{k}: {v}" for k, v in headers.items() if k.lower() != "host"]
+    ws = websocket.create_connection(ws_url, header=hdr, timeout=args.timeout, suppress_origin=True)
+    return ws, pod
+
+
+def _run_ws_follow(client, args):
+    """持续跟随：pod 未就绪自动退避重试握手；连接断开自动重连并重新定位 pod（含 pod 变更）。
+    等价于"等 pod 拉起→再读日志"+"断线续读"，可长时间挂着刷日志（Ctrl-C 退出）。"""
+    import time
+    try:
+        import websocket
+    except ImportError:
+        sys.exit("[错误] 需要 websocket-client（WebSocket 取日志）：pip install websocket-client")
+    if not (args.region or _region_of(client)):
+        sys.exit("[错误] 需要 --region（WebSocket 日志需要区域）")
+    interval = float(getattr(args, "retry_interval", 10) or 10)
+    max_attempts = int(getattr(args, "max_attempts", 0) or 0)  # 0=无限
+    print(f"[WS] 持续跟随 service={args.service_id}（就绪自动等待/断线自动重连，间隔 {interval}s，最大连续失败 {max_attempts or '∞'}）",
+          file=sys.stderr)
+    fail = 0
+    try:
+        while True:
+            # ---- 等 pod 就绪并连接（未就绪/握手400/连接异常 → 退避重试）----
+            try:
+                ws, pod = _open_ws_once(client, args)
+                fail = 0
+                print(f"[WS] {time.strftime('%H:%M:%S')} 已连接 pod={pod}", file=sys.stderr)
+            except websocket.WebSocketBadStatusException as e:
+                fail += 1
+                print(f"[WS] {time.strftime('%H:%M:%S')} 握手未就绪 HTTP {getattr(e, 'status_code', '?')}，重试 {fail}/{max_attempts or '∞'}…",
+                      file=sys.stderr)
+                if max_attempts and fail >= max_attempts:
+                    sys.exit(f"[错误] 等待日志流就绪超过最大连续失败次数 {max_attempts}")
+                time.sleep(interval)
+                continue
+            except Exception as e:
+                fail += 1
+                print(f"[WS] {time.strftime('%H:%M:%S')} 连接失败({e})，重试 {fail}/{max_attempts or '∞'}…", file=sys.stderr)
+                if max_attempts and fail >= max_attempts:
+                    sys.exit(f"[错误] 连接日志流失败超过最大连续失败次数 {max_attempts}")
+                time.sleep(interval)
+                continue
+            # ---- 流式读取（follow=true）----
+            try:
+                while True:
+                    try:
+                        m = ws.recv()
+                    except Exception:
+                        break
+                    if m in (None, "", b"", "disconnect", b"disconnect"):
+                        break
+                    if isinstance(m, (bytes, bytearray)):
+                        m = m.decode("utf-8", "ignore")
+                    print(str(m).rstrip("\n"), flush=True)
+            except KeyboardInterrupt:
+                print("\n[WS] 收到中断，停止跟随", file=sys.stderr)
+                break
+            finally:
+                try:
+                    ws.close()
+                except Exception:
+                    pass
+            # ---- 断线重连（重连时会重新三级定位，跟随可能变化的 pod）----
+            print(f"[WS] {time.strftime('%H:%M:%S')} 连接断开，{interval}s 后重连（将重新定位 pod）…", file=sys.stderr)
+            time.sleep(interval)
+    except KeyboardInterrupt:
+        print("\n[WS] 已停止跟随", file=sys.stderr)
+
+
+def _run_lts_follow(client, args, gid, strm):
+    """LTS 持续轮询：以递增时间窗（last_end→now）循环拉取增量日志并打印（Ctrl-C 退出）。"""
+    import time
+    import subprocess
+    region = args.region or _region_of(client)
+    if not region:
+        sys.exit("[错误] 需要 --region（LTS 查询需要区域）")
+    interval = float(getattr(args, "retry_interval", 10) or 10)
+    # 起始回溯最近 --minutes 分钟；之后每次只拉取新增时间窗，避免重复
+    last_end = int(time.time() * 1000) - int(float(args.minutes) * 60000)
+    print(f"[LTS] 持续轮询 group={gid} stream={strm}（起始回溯 {args.minutes} 分钟，每 {interval}s 拉增量）",
+          file=sys.stderr)
+    try:
+        while True:
+            end = int(time.time() * 1000)
+            cmd = ["hcloud", "LTS", "ListLogs", f"--cli-region={region}",
+                   f"--log_group_id={gid}", f"--log_stream_id={strm}",
+                   f"--start_time={last_end}", f"--end_time={end}",
+                   f"--limit={args.limit}", "--is_desc=false", "--cli-output=json"]
+            if client.project_id:
+                cmd.append(f"--cli-project-id={client.project_id}")
+            if getattr(args, "keyword", None):
+                cmd.append(f"--keywords={args.keyword}")
+            try:
+                out = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+            except FileNotFoundError:
+                sys.exit("[错误] 未找到 hcloud(KooCLI)，LTS 查询需要先安装并配置 hcloud。")
+            except KeyboardInterrupt:
+                print("\n[LTS] 已停止跟随", file=sys.stderr)
+                break
+            if out.returncode != 0:
+                print(f"[LTS] 查询失败: {(out.stderr or out.stdout)[:300]}，{interval}s 后重试", file=sys.stderr)
+            else:
+                try:
+                    data = json.loads(out.stdout or "{}")
+                except Exception:
+                    data = {}
+                logs = data.get("logs") or data.get("data") or []
+                for it in logs:
+                    line = it.get("content") if isinstance(it, dict) else it
+                    print(str(line).rstrip("\n"), flush=True)
+            last_end = end
+            time.sleep(interval)
+    except KeyboardInterrupt:
+        print("\n[LTS] 已停止跟随", file=sys.stderr)
+
+
+def _lts_probe(client, args, gid, strm, minutes=None):
+    """探测某 LTS 日志流近期是否已有日志（用于 auto 兜底，避免选到尚未入库的空 LTS）。
+    返回 True=有日志；False=空/查询失败/无 hcloud。"""
+    import time
+    import subprocess
+    region = args.region or _region_of(client)
+    if not region:
+        return False
+    window = float(minutes if minutes is not None else (getattr(args, "minutes", 15) or 15))
+    end = int(time.time() * 1000)
+    start = end - int(window * 60000)
+    cmd = ["hcloud", "LTS", "ListLogs", f"--cli-region={region}",
+           f"--log_group_id={gid}", f"--log_stream_id={strm}",
+           f"--start_time={start}", f"--end_time={end}",
+           "--limit=1", "--is_desc=true", "--cli-output=json"]
+    if client.project_id:
+        cmd.append(f"--cli-project-id={client.project_id}")
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+    except Exception:
+        return False
+    if out.returncode != 0:
+        return False
+    try:
+        data = json.loads(out.stdout or "{}")
+    except Exception:
+        return False
+    logs = data.get("logs") or data.get("data") or []
+    return bool(logs)
+
+
+def cmd_service_log(args, cat, client):
+    """服务运行日志 —— 按服务是否开启 LTS 自动选后端。
+    - 一次性（默认）：LTS 已开 → LTS 快照查询；未开 → V2 /log WebSocket 快照。
+    - 持续（--follow --auto-retry）：pod 未就绪自动退避重试握手、断线自动重连并重新定位 pod；
+      LTS 服务以递增时间窗循环拉增量。--source auto|lts|ws 可强制后端。"""
+    source = getattr(args, "source", "auto")
+    gid = strm = None
+    if source in ("auto", "lts"):
+        gid = getattr(args, "log_group_id", None)
+        strm = getattr(args, "log_stream_id", None)
+        if not (gid and strm):
+            gid, strm = _find_lts_stream(client, args.service_id)
+
+    follow_retry = bool(getattr(args, "follow", False)) and bool(getattr(args, "auto_retry", False))
+
+    if follow_retry:
+        if source == "lts":
+            if not (gid and strm):
+                sys.exit("[错误] 服务未开启 LTS 上报，无法用 LTS 取日志；请改用 --source ws 或 auto。")
+            print("[route] service-log: --source lts → LTS 持续轮询", file=sys.stderr)
+            _run_lts_follow(client, args, gid, strm)
+            return
+        if source == "ws":
+            print("[route] service-log: --source ws → WS 持续跟随", file=sys.stderr)
+            _run_ws_follow(client, args)
+            return
+        # auto：LTS 已开则先探测是否有入库日志，空（入库延迟/部署早期）自动回退 WS，避免"选到空 LTS 看起来没日志"
+        if gid and strm:
+            print("[route] service-log: 检测到 LTS → 探测是否有入库日志…", file=sys.stderr)
+            if _lts_probe(client, args, gid, strm):
+                print("[route] service-log: LTS 已有日志 → LTS 持续轮询", file=sys.stderr)
+                _run_lts_follow(client, args, gid, strm)
+            else:
+                print("[route] service-log: LTS 暂无日志（可能入库延迟/部署早期）→ 回退 WS 持续跟随", file=sys.stderr)
+                _run_ws_follow(client, args)
+        else:
+            print("[route] service-log: 未检测到 LTS → WS 持续跟随", file=sys.stderr)
+            _run_ws_follow(client, args)
+        return
+
+    # ---- 一次性（保持原有行为）----
+    if source == "lts":
+        if not (gid and strm):
+            sys.exit("[错误] 服务未开启 LTS 上报，无法用 LTS 取日志；请改用 --source ws（/log WebSocket）。")
+        print("[route] service-log: --source lts → 走 LTS", file=sys.stderr)
+        _run_lts_logs(client, args, gid, strm)
+        return
+    if source == "ws":
+        print("[route] service-log: --source ws → 走 V2 /log WebSocket", file=sys.stderr)
+        _run_ws_logs(client, args)
+        return
+    # auto
+    if gid and strm:
+        print("[route] service-log: 检测到 LTS 已开启 → 走 LTS", file=sys.stderr)
+        _run_lts_logs(client, args, gid, strm)
+    else:
+        print("[route] service-log: 未检测到 LTS → 走 V2 /log WebSocket", file=sys.stderr)
+        _run_ws_logs(client, args)
 
 
 def cmd_service_events(args, cat, client):
@@ -419,14 +776,28 @@ def build_parser():
         sp.add_argument("--" + alias.replace("_", "-"), dest=alias, default=None)
     sp.set_defaults(func=cmd_call, need_client=True)
 
-    sp = sub.add_parser("service-logs", help="服务运行日志（LTS 查询；需服务已开 LTS 上报，无需 Cookie）")
+    sp = sub.add_parser("service-log", help="服务运行日志（LTS 已开启则走 LTS，否则 V2 /log WebSocket；--source 可强制）")
     sp.add_argument("service_id")
+    sp.add_argument("--source", choices=["auto", "lts", "ws"], default="auto",
+                    help="auto=按服务是否开启 LTS 自动选择；lts=强制 LTS；ws=强制 WebSocket")
     sp.add_argument("--log-group-id"); sp.add_argument("--log-stream-id")
     sp.add_argument("--minutes", type=float, default=15)
     sp.add_argument("--limit", type=int, default=100)
     sp.add_argument("--keyword")
-    sp.add_argument("--no-desc", action="store_true", help="按时间正序（默认倒序）")
-    sp.set_defaults(func=cmd_service_logs, need_client=True)
+    sp.add_argument("--no-desc", action="store_true", help="LTS：按时间正序（默认倒序）")
+    sp.add_argument("--deployment-name", help="WebSocket：部署单元(instance_group)，缺省自动解析")
+    sp.add_argument("--instance-name", help="WebSocket：实例名，缺省自动解析")
+    sp.add_argument("--pod-name", help="WebSocket：真实 k8s pod 名，缺省用 pods 接口自动取")
+    sp.add_argument("--follow", action="store_true", help="WebSocket：持续跟随（默认取快照）")
+    sp.add_argument("--auto-retry", action="store_true",
+                    help="持续模式：配合 --follow，pod 未就绪自动退避重试握手、断线自动重连并重新定位 pod；LTS 服务以递增时间窗轮询")
+    sp.add_argument("--retry-interval", type=float, default=10,
+                    help="持续模式的就绪/重连/轮询间隔秒数（默认 10）")
+    sp.add_argument("--max-attempts", type=int, default=0,
+                    help="持续模式等待就绪的最大连续失败次数（0=无限重试）")
+
+    sp.add_argument("--tail-lines", type=int, default=200, help="WebSocket：尾部行数")
+    sp.set_defaults(func=cmd_service_log, need_client=True)
 
     sp = sub.add_parser("service-events", help="服务事件（部署/失败原因；排障主接口）")
     sp.add_argument("service_id"); sp.add_argument("--limit", type=int, default=50)
