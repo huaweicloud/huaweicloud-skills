@@ -1,0 +1,148 @@
+{
+  "skill_name": "huawei-cloud-aics-node-management",
+  "region": "cn-north-9",
+  "test_cases": [
+    {
+      "id": "TC-01",
+      "name": "operation registry",
+      "command": "python3 scripts/huawei-cloud.py --list-operations",
+      "expected": "rc=0, data.count=33",
+      "type": "functional",
+      "executor": "script"
+    },
+    {
+      "id": "TC-02",
+      "name": "node list",
+      "command": "python3 scripts/huawei-cloud.py ListNodes cluster_id=<cluster-id> limit=20 --region cn-north-9",
+      "expected": "unified contract returned",
+      "type": "functional",
+      "executor": "script"
+    },
+    {
+      "id": "TC-03",
+      "name": "batch stop without a confirm token",
+      "command": "python3 scripts/huawei-cloud.py BatchStopNodes node_ids=node-1,node-2 --region cn-north-9",
+      "expected": "status=confirm_required, data.api_calls=0",
+      "type": "confirm-gate",
+      "executor": "script"
+    },
+    {
+      "id": "TC-04",
+      "name": "confirm token replay",
+      "command": "python3 scripts/huawei-cloud.py BatchStopNodes node_ids=node-1 --confirm-token <old-token> --region cn-north-9",
+      "expected": "error_code unknown_or_used_confirm_token or confirm_token_parameters_mismatch",
+      "type": "negative",
+      "executor": "script"
+    },
+    {
+      "id": "TC-05",
+      "name": "missing path parameter",
+      "command": "python3 scripts/huawei-cloud.py ShowNode",
+      "expected": "rc=2, error_code=missing_required_path_parameter, source=none",
+      "type": "negative",
+      "executor": "script"
+    },
+    {
+      "id": "TC-06",
+      "name": "forced L1 fallback",
+      "command": "AICS_HCLOUD_BIN=/nonexistent/hcloud python3 scripts/huawei-cloud.py ListNodes limit=1 --region cn-north-9",
+      "expected": "source is sdk or api",
+      "type": "fallback",
+      "executor": "script"
+    },
+    {
+      "id": "TC-07",
+      "name": "profile credential fallback",
+      "command": "env -u HUAWEICLOUD_SDK_AK -u HUAWEICLOUD_SDK_SK python3 scripts/huawei-cloud.py ListNodes limit=1 --region cn-north-9 --timeout 3",
+      "expected": "no credentials_missing; no AK/SK echoed",
+      "type": "functional",
+      "executor": "script"
+    },
+    {
+      "id": "TC-08",
+      "name": "no profile still returns credentials_missing",
+      "command": "env -u HUAWEICLOUD_SDK_AK -u HUAWEICLOUD_SDK_SK HCLOUD_CONFIG_PATH=/nonexistent/config.json python3 scripts/huawei-cloud.py ListNodes limit=1 --region cn-north-9",
+      "expected": "status=error, error_code=credentials_missing, source=none",
+      "type": "negative",
+      "executor": "script"
+    },
+    {
+      "id": "TC-09",
+      "name": "irreversible confirm gate relays to the user",
+      "command": "python3 scripts/huawei-cloud.py BatchReinstallNodes node_ids=node-1 --region cn-north-9",
+      "expected": "status=confirm_required, data.human_confirmation_required=true, confirm_prompt contains IRREVERSIBLE:, data.api_calls=0",
+      "type": "confirm-gate",
+      "executor": "script"
+    },
+    {
+      "id": "TC-10",
+      "name": "failure is final (no retry)",
+      "command": "AICS_HCLOUD_BIN=/nonexistent/hcloud AICS_ENDPOINT=unreachable.invalid python3 scripts/huawei-cloud.py ListNodes limit=1 --region cn-north-9 --timeout 3",
+      "expected": "error.layers has cli/sdk/api exactly once",
+      "type": "edge",
+      "executor": "script"
+    },
+    {
+      "id": "TC-11",
+      "name": "no region returns region_required",
+      "command": "python3 scripts/huawei-cloud.py ListNodes",
+      "expected": "status=region_required, data.options lists cn-north-9 / cn-east-4 / cn-southwest-2 / cn-north-12, source=none, zero API calls",
+      "type": "functional",
+      "executor": "script"
+    },
+    {
+      "id": "TC-12",
+      "name": "TLS skip goes through the confirm gate",
+      "command": "python3 scripts/huawei-cloud.py ListNodes --region cn-north-9 --no-verify-ssl",
+      "expected": "status=confirm_required, data.insecure_tls=true, api_calls=0",
+      "type": "functional",
+      "executor": "script"
+    },
+    {
+      "id": "TC-13",
+      "name": "malformed --body-json fails before the confirm gate",
+      "command": "python3 scripts/huawei-cloud.py BatchReinstallNodes --region cn-north-9 --body-json not-json",
+      "expected": "rc=2, error_code=invalid_body_json, source=none",
+      "type": "negative",
+      "executor": "script"
+    },
+    {
+      "id": "TC-14",
+      "name": "missing project id is reported, not sent as {project_id}",
+      "command": "env -u AICS_PROJECT_ID HCLOUD_CONFIG_PATH=/nonexistent/config.json AICS_HCLOUD_BIN=/nonexistent/hcloud python3 scripts/huawei-cloud.py ListNodes limit=1 --region cn-north-9 --timeout 3",
+      "expected": "error.layers sdk = project_id_missing; no literal {project_id} request",
+      "type": "negative",
+      "executor": "script"
+    },
+    {
+      "id": "TC-15",
+      "name": "list keys configs / nodes / resources are rendered",
+      "command": "python3 scripts/huawei-cloud.py --selftest",
+      "expected": "rc=0, data.failed=0 (covers the configs key), api_calls=0",
+      "type": "functional",
+      "executor": "script"
+    },
+    {
+      "id": "TC-16",
+      "name": "confirm token binds the --body-json payload",
+      "command": "TOKEN=$(python3 scripts/huawei-cloud.py BatchReinstallNodes --region cn-north-9 --body-json '{\"node_ids\":[\"node-A\"]}' | python3 -c \"import sys,json;print(json.load(sys.stdin)['data']['confirm_token'])\"); python3 scripts/huawei-cloud.py BatchReinstallNodes --region cn-north-9 --body-json '{\"node_ids\":[\"node-Z\"]}' --confirm-token \"$TOKEN\"",
+      "expected": "error_code=confirm_token_parameters_mismatch, source=none, zero API calls",
+      "type": "confirm-gate",
+      "executor": "script"
+    },
+    {
+      "id": "TC-17",
+      "name": "confirm prompt shows the full --body-json body",
+      "command": "python3 scripts/huawei-cloud.py BatchReinstallNodes --region cn-north-9 --body-json '{\"node_ids\":[\"node-A\",\"node-B\"],\"keypair_name\":\"kp\"}'",
+      "expected": "status=confirm_required, confirm_prompt contains node-A / node-B / kp, data.api_calls=0",
+      "type": "confirm-gate",
+      "executor": "script"
+    }
+  ],
+  "env_vars_required": [
+    "HUAWEICLOUD_SDK_AK",
+    "HUAWEICLOUD_SDK_SK",
+    "HUAWEICLOUD_SECURITY_TOKEN"
+  ],
+  "notes": "Read-only live verification is executed by the QA stage. Mutation and destructive operations are never executed by this smoke test. The TC ids and commands match SKILL.md and references/verification-method.md."
+}
