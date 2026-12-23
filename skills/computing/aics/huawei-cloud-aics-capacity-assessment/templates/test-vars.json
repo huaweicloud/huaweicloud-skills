@@ -1,0 +1,140 @@
+{
+  "skill_name": "huawei-cloud-aics-capacity-assessment",
+  "region": "cn-north-4",
+  "test_cases": [
+    {
+      "id": "TC-01",
+      "name": "operation registry",
+      "command": "python3 scripts/huawei-cloud.py --list-operations",
+      "expected": "rc=0, data.count=12",
+      "type": "functional",
+      "executor": "script"
+    },
+    {
+      "id": "TC-02",
+      "name": "capacity evaluation list",
+      "command": "python3 scripts/huawei-cloud.py ListCapacityEvaluation availability_zone_id=cn-north-4a node_types=aics.a5-e-all.8.server limit=1 --region cn-north-4",
+      "expected": "unified contract returned",
+      "type": "functional",
+      "executor": "script"
+    },
+    {
+      "id": "TC-03",
+      "name": "no region returns region_required",
+      "command": "python3 scripts/huawei-cloud.py ListNodeTypes limit=1",
+      "expected": "status=region_required, data.options lists cn-north-4 / cn-east-4, source=none, zero API calls",
+      "type": "functional",
+      "executor": "script"
+    },
+    {
+      "id": "TC-04",
+      "name": "TLS skip goes through the confirm gate",
+      "command": "python3 scripts/huawei-cloud.py ListNodeTypes limit=1 --region cn-north-4 --no-verify-ssl",
+      "expected": "status=confirm_required, data.insecure_tls=true, api_calls=0",
+      "type": "functional",
+      "executor": "script"
+    },
+    {
+      "id": "TC-05",
+      "name": "malformed --body-json fails before the confirm gate",
+      "command": "python3 scripts/huawei-cloud.py ListNodeTypes --region cn-north-4 --body-json not-json; test $? -eq 2",
+      "expected": "rc=2, error_code=invalid_body_json, source=none",
+      "type": "negative",
+      "executor": "script"
+    },
+    {
+      "id": "TC-06",
+      "name": "missing path parameter (ShowNodeType)",
+      "command": "python3 scripts/huawei-cloud.py ShowNodeType; test $? -eq 2",
+      "expected": "rc=2, error_code=missing_required_path_parameter, source=none",
+      "type": "negative",
+      "executor": "script"
+    },
+    {
+      "id": "TC-07",
+      "name": "missing path parameter (ShowHypernodeType)",
+      "command": "python3 scripts/huawei-cloud.py ShowHypernodeType; test $? -eq 2",
+      "expected": "rc=2, error_code=missing_required_path_parameter, source=none",
+      "type": "negative",
+      "executor": "script"
+    },
+    {
+      "id": "TC-08",
+      "name": "missing path parameter (ListImageNodeTypes)",
+      "command": "python3 scripts/huawei-cloud.py ListImageNodeTypes; test $? -eq 2",
+      "expected": "rc=2, error_code=missing_required_path_parameter, source=none",
+      "type": "negative",
+      "executor": "script"
+    },
+    {
+      "id": "TC-09",
+      "name": "missing path parameter (ListImageHypernodeTypeFamilies)",
+      "command": "python3 scripts/huawei-cloud.py ListImageHypernodeTypeFamilies; test $? -eq 2",
+      "expected": "rc=2, error_code=missing_required_path_parameter, source=none",
+      "type": "negative",
+      "executor": "script"
+    },
+    {
+      "id": "TC-10",
+      "name": "--markdown-only on the error path",
+      "command": "python3 scripts/huawei-cloud.py ShowNodeType --markdown-only | head -1 | grep -q \"^###\"",
+      "expected": "first line is a markdown heading; rc=0",
+      "type": "functional",
+      "executor": "script"
+    },
+    {
+      "id": "TC-11",
+      "name": "--markdown-only applies to --list-operations",
+      "command": "python3 scripts/huawei-cloud.py --list-operations --markdown-only | head -1 | grep -q \"^#\"",
+      "expected": "first line is markdown (### Operations)",
+      "type": "functional",
+      "executor": "script"
+    },
+    {
+      "id": "TC-12",
+      "name": "ANSI-coloured CLI output still parses",
+      "command": "python3 -c \"import importlib.util;spec=importlib.util.spec_from_file_location('h','scripts/huawei-cloud.py');m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m);assert m._extract_json(chr(27)+'[1;93m[prompt]'+chr(27)+'[0m\\n{\\\"a\\\":1}')=={'a':1}\"",
+      "expected": "ANSI escape stripped; JSON body parsed",
+      "type": "functional",
+      "executor": "script"
+    },
+    {
+      "id": "TC-13",
+      "name": "forced L1 fallback",
+      "command": "AICS_HCLOUD_BIN=/nonexistent/hcloud python3 scripts/huawei-cloud.py ListCapacityEvaluation limit=1 --region cn-north-4",
+      "expected": "source is sdk or api",
+      "type": "fallback",
+      "executor": "script"
+    },
+    {
+      "id": "TC-14",
+      "name": "no profile still returns credentials_missing",
+      "command": "env -u HUAWEICLOUD_SDK_AK -u HUAWEICLOUD_SDK_SK HCLOUD_CONFIG_PATH=/nonexistent/config.json python3 scripts/huawei-cloud.py ListCapacityEvaluation limit=1 --region cn-north-4",
+      "expected": "status=error, error_code=credentials_missing, source=none",
+      "type": "negative",
+      "executor": "script"
+    },
+    {
+      "id": "TC-15",
+      "name": "missing project id is reported, not sent as {project_id}",
+      "command": "env -u AICS_PROJECT_ID HCLOUD_CONFIG_PATH=/nonexistent/config.json AICS_HCLOUD_BIN=/nonexistent/hcloud python3 scripts/huawei-cloud.py ListCapacityEvaluation limit=1 --region cn-north-4 --timeout 3",
+      "expected": "error.layers sdk = project_id_missing; no literal {project_id} request",
+      "type": "negative",
+      "executor": "script"
+    },
+    {
+      "id": "TC-16",
+      "name": "list key configs is rendered",
+      "command": "python3 -c \"import importlib.util as u; s=u.spec_from_file_location('hc','scripts/huawei-cloud.py'); m=u.module_from_spec(s); s.loader.exec_module(m); print(m._list_items({'configs':[{'name':'a'}]}))\"",
+      "expected": "prints [{'name': 'a'}]",
+      "type": "functional",
+      "executor": "script"
+    }
+  ],
+  "env_vars_required": [
+    "HUAWEICLOUD_SDK_AK",
+    "HUAWEICLOUD_SDK_SK",
+    "HUAWEICLOUD_SECURITY_TOKEN"
+  ],
+  "notes": "Read-only live verification is executed by the QA stage. Mutation and destructive operations are never executed by this smoke test. The TC ids and commands match SKILL.md and references/verification-method.md."
+}
