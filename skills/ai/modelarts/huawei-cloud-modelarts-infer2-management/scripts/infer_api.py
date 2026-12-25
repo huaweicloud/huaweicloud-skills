@@ -297,6 +297,17 @@ def _find_lts_stream(client, sid):
     return None, None
 
 
+def _lts_extra_flags(client, args):
+    """LTS(hcloud) 通道的端点/证书附加参数。"""
+    flags = []
+    ep = (getattr(args, "lts_endpoint", "") or "").strip()
+    if ep:
+        flags.append(f"--cli-endpoint={ep}")
+    if not client.verify:
+        flags.append("--cli-skip-secure-verify=true")
+    return flags
+
+
 def _run_lts_logs(client, args, gid, strm):
     """执行 LTS 查询并打印运行日志（service-log 的 LTS 分支；需 KooCLI(hcloud)）。
     前提：服务已开启 LTS 上报（update_infer_service: lts_strategy=AUTO_CREATE, log_configs type=STDOUT status=ON）。"""
@@ -312,6 +323,7 @@ def _run_lts_logs(client, args, gid, strm):
            f"--start_time={start}", f"--end_time={end}",
            f"--limit={args.limit}", f"--is_desc={'false' if args.no_desc else 'true'}",
            "--cli-output=json"]
+    cmd.extend(_lts_extra_flags(client, args))
     if client.project_id:
         cmd.append(f"--cli-project-id={client.project_id}")
     if getattr(args, "keyword", None):
@@ -410,7 +422,8 @@ def _run_ws_logs(client, args):
              "follow": "true" if getattr(args, "follow", False) else "false",
              "tailLines": str(getattr(args, "tail_lines", 200))}
     headers, uri = _ws_handshake_headers(client, path, query)
-    host = f"modelarts.{region}.myhuaweicloud.com"
+    from urllib.parse import urlparse
+    host = urlparse(client.endpoint).netloc or f"modelarts.{region}.myhuaweicloud.com"
     ws_url = f"wss://{host}{uri}" if uri else f"wss://{host}{path}?{urlencode(query)}"
     if client.dryrun:
         print(f"[dryrun] WSS {ws_url}")
@@ -420,7 +433,12 @@ def _run_ws_logs(client, args):
     print(f"[WS] {region} service={args.service_id} pod={pod} follow={getattr(args, 'follow', False)}", file=sys.stderr)
     hdr = [f"{k}: {v}" for k, v in headers.items() if k.lower() != "host"]
     try:
-        ws = websocket.create_connection(ws_url, header=hdr, timeout=args.timeout, suppress_origin=True)
+        sslopt = None
+        if not client.verify:
+            import ssl
+            sslopt = {"cert_reqs": ssl.CERT_NONE, "check_hostname": False}
+        ws = websocket.create_connection(ws_url, header=hdr, timeout=args.timeout,
+                                         suppress_origin=True, sslopt=sslopt)
     except websocket.WebSocketBadStatusException as e:
         sys.exit(f"[错误] WebSocket 握手失败：HTTP {getattr(e, 'status_code', '?')}（检查 pod_name/服务状态/权限）")
     except Exception as e:
@@ -493,10 +511,16 @@ def _open_ws_once(client, args):
     region = args.region or _region_of(client)
     if not region:
         raise RuntimeError("需要 --region（WebSocket 日志需要区域）")
-    host = f"modelarts.{region}.myhuaweicloud.com"
+    from urllib.parse import urlparse
+    host = urlparse(client.endpoint).netloc or f"modelarts.{region}.myhuaweicloud.com"
     ws_url = f"wss://{host}{uri}" if uri else f"wss://{host}{path}?{urlencode(query)}"
     hdr = [f"{k}: {v}" for k, v in headers.items() if k.lower() != "host"]
-    ws = websocket.create_connection(ws_url, header=hdr, timeout=args.timeout, suppress_origin=True)
+    sslopt = None
+    if not client.verify:
+        import ssl
+        sslopt = {"cert_reqs": ssl.CERT_NONE, "check_hostname": False}
+    ws = websocket.create_connection(ws_url, header=hdr, timeout=args.timeout,
+                                     suppress_origin=True, sslopt=sslopt)
     return ws, pod
 
 
@@ -583,6 +607,7 @@ def _run_lts_follow(client, args, gid, strm):
                    f"--log_group_id={gid}", f"--log_stream_id={strm}",
                    f"--start_time={last_end}", f"--end_time={end}",
                    f"--limit={args.limit}", "--is_desc=false", "--cli-output=json"]
+            cmd.extend(_lts_extra_flags(client, args))
             if client.project_id:
                 cmd.append(f"--cli-project-id={client.project_id}")
             if getattr(args, "keyword", None):
@@ -626,6 +651,7 @@ def _lts_probe(client, args, gid, strm, minutes=None):
            f"--log_group_id={gid}", f"--log_stream_id={strm}",
            f"--start_time={start}", f"--end_time={end}",
            "--limit=1", "--is_desc=true", "--cli-output=json"]
+    cmd.extend(_lts_extra_flags(client, args))
     if client.project_id:
         cmd.append(f"--cli-project-id={client.project_id}")
     try:
@@ -758,6 +784,7 @@ def build_parser():
                    help="鉴权：auto(有AK/SK用aksk否则bearer)/bearer/aksk")
     p.add_argument("--timeout", type=int, default=120)
     p.add_argument("--verify", action="store_true", help="严格校验 TLS 证书（默认关闭）")
+    p.add_argument("--lts-endpoint", help="LTS 端点（透传 hcloud --cli-endpoint）")
     p.add_argument("--dryrun", action="store_true", help="只打印将发出的请求，不联网")
     p.add_argument("--pretty", action="store_true", default=True)
 
