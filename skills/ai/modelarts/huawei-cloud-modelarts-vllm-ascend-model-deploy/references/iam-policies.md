@@ -1,6 +1,6 @@
 # IAM 最小权限策略
 
-本文件支撑 SKILL.md 步骤 4.3(方式 A API 自动部署)的 IAM 权限与 token 获取。原则:**最小权限**(least privilege)——只授部署流程实际用到的权限,不授超出范围的宽泛权限。
+本文件支撑 SKILL.md 步骤 4.5(方式 A API 自动部署)的 IAM 权限与 token 获取。原则:**最小权限**(least privilege)——只授部署流程实际用到的权限,不授超出范围的宽泛权限。
 
 ## 一、部署流程涉及的云服务与最小权限
 
@@ -8,8 +8,8 @@
 |--------|------|---------------------------|---------------------|
 | IAM | 获取 token(用户名/密码登录) | 无需额外权限(登录即鉴权) | 4.3 token 获取 |
 | IAM | 校验 token 可见项目 | 无需额外权限(`GET /v3/auth/projects`) | 4.3 可选校验 |
-| ModelArts | 查工作空间 | `modelarts:workspace:list`(或 `modelarts:*:list`) | 4.3 步骤 0 |
-| ModelArts | 查资源池 | `modelarts:pool:list` | 4.3 步骤 0 |
+| ModelArts | 查工作空间 | `modelarts:workspace:list`(或 `modelarts:*:list`) | 4.5(环境确认) |
+| ModelArts | 查资源池 | `modelarts:pool:list` | 4.5(环境确认) |
 | ModelArts | 创建在线服务(CreateInferService) | `modelarts:service:create` | 4.3 |
 | ModelArts | 查询服务列表/详情 | `modelarts:service:get` | 步骤 5 |
 | ModelArts | 删除/停止/扩缩容服务 | `modelarts:service:delete`、`modelarts:service:update` | 4.5 / 失败清理 |

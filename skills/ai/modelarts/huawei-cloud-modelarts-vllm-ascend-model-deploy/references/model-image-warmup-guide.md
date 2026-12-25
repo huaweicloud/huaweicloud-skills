@@ -3,7 +3,7 @@
 > **适用**：仅「方式 A（API 自动部署）」+「专属资源池（`POOL_TYPE=专属池`）」。公共池 / 方式 B（控制台手动）无预热能力，直接跳过、不提示。
 > **定位**：预热是**可选加速增强**——任何"依赖未装且装不上 / 功能未上线 / 接口未注册"情形都降级为「不使用预热」的正常 OBS/SWR 部署，**绝不阻断基础部署**。
 > **执行方**：预热全部委托 `huawei-cloud-modelarts-resource-pool-management` skill —— 镜像预热=其 hcloud `PatchNodeConfig`；模型预热=其 `scripts/pool_warmup_api.py`（raw REST，ckpt-warm-up-task）；任务负载/节点查询=其 `ListWorkloads`/`ShowPoolNode`（hcloud 缺失时按 §2 raw REST 兜底）。本 skill 仅新增 `scripts/compute_custom_spec.py`（custom_spec 计算/校验）。
-> **挂载点**：SKILL.md 步骤 4.1 选定「方式 A + 专属池」后调用本指南；步骤 4.3 构建请求体时按 §5/§6 改写。
+> **挂载点**：SKILL.md 步骤 4.2 选定「方式 A + 专属池」后调用本指南；步骤 4.5 构建请求体时按 §5/§6 改写。
 
 ## 目录
 1. 流程总览与方案输入
@@ -137,7 +137,7 @@ routeserver 单元 `image.os_warm_up_name`=RouteServer 预热任务名；prefill
 | 预热模式 | 改写 |
 |---------|------|
 | **不使用**（off） | 维持现状：`model={address:MODEL_PATH, mount_path:/home/ma-user/model/, source:OBS, type:MODEL, read_only, host_cache}`；`image={source:SWR, swr_path:SWR_IMAGE_ADDRESS}` |
-| **镜像预热**（create/prewarmed） | 对应单元 `image` 追加 `os_warm_up_name`（§3.5；`source:SWR`、`swr_path`=已预热镜像地址）。例：`{"source":"SWR","swr_path":"swr.<region>.../hw_rs:0.1.0","os_warm_up_name":"imgwarmup-<模型>-routerserver-1"}`（routeserver 单元）/ `{"source":"SWR","swr_path":"swr.<region>.../vllm-ascend:<tag>","os_warm_up_name":"imgwarmup-<模型>-vllm-1"}`（prefill/decode 单元） |
+| **镜像预热**（create/prewarmed） | 对应单元 `image` 追加 `os_warm_up_name`（§3.5；`source:SWR`、`swr_path`=已预热镜像地址）。例：`{"source":"SWR","swr_path":"swr.<region>.../hw_rs:0.2.1","os_warm_up_name":"imgwarmup-<模型>-routerserver-1"}`（routeserver 单元）/ `{"source":"SWR","swr_path":"swr.<region>.../vllm-ascend:<tag>","os_warm_up_name":"imgwarmup-<模型>-vllm-1"}`（prefill/decode 单元） |
 | **模型预热**（create/prewarmed） | `group_configs[].model` 改为 `{"source":"OBS","source_name":"<预热任务名>","mount_path":"/home/ma-user/model/","address":"<原始 OBS 权重路径 MODEL_PATH>","os_warm_up":true,"file_sys":""}`；`source_name` 取 `metadata.labels["os.modelarts/name"]`，`address` 填 `status.accDir` 报 `400 ModelArts.8137` |
 
 > 不做预热时逐字段与现状一致；做预热时**仅替换上述来源字段**，其余单元/探针/`files`/`flavor`（非预热时）不变。
@@ -191,3 +191,15 @@ routeserver 单元 `image.os_warm_up_name`=RouteServer 预热任务名；prefill
 7. **服务名**：按 §8 格式生成、可自定义、合规、撞名兜底。
 8. **行数与回归**：SKILL.md < 500 行；步骤 1-3/4.2/4.4/5/6 与模板不改；无非功能性注释。
 9. **并行执行**：镜像/模型预热确认串行、创建+轮询并行、独立失败互不阻断；依赖安装串行；平台并发预热能力经真实环境验证。
+
+
+## 10. 预热 gate 子流程(由 SKILL.md 步骤 4.3 引用)
+
+**4.3 预热加速确认(强制 gate,禁止跳过)**
+
+**触发条件**: 仅当用户在 4.2 选定**方式 A + 专属池**时执行;公共池 / 方式 B 不出现、不提示。
+**强制动作**: 选定方式 A + 专属池后,**必须立即用 AskUserQuestion 询问「是否使用模型/镜像预热加速(使用已预热好的镜像/模型可大幅降低部署时间)」**——这是**强制 gate**,不得以"预热是可选项/加速项"为由跳过询问,也不得直接进入 4.3 构建请求体。
+**子流程概要(详细见 guide)**: ① **容量探测(强制,先于镜像/模型预热)**: 经 raw REST `GET /pools/{pool_id}/nodes` + `/nodes/{node_name}` 取池节点数、每节点卡数、`availableResources`;输出"节点数/每节点卡数/可用卡",供 `replicas` 与排队判定使用——**hcloud 缺失不得作为跳过预热的理由**。② 镜像预热: single/multi_node 1 个 vllm-ascend 镜像、pd 2 个(vllm-ascend + RouteServer);`ShowPoolNodeConfig` 取 `status.configsStatus.image_warm_up.message` → **JSON 反转义解析** → 用其中的 `successfulImages`/`pendingImagesConfig` 按**镜像地址**匹配具体镜像(聚合 `state` 仅一个值,多任务并存时无区分力,**禁止**用于判定具体镜像) → 确认预热哪些镜像及方式(不使用/代建/已预热好) → `PatchNodeConfig` 批量提交 → 轮询"假 Success→Pulling→Success"。③ 模型预热: `list_ckpt_warm_up_tasks` 按 `obsUrl==MODEL_PATH` 匹配 → 判断 `replicas≥所需预热节点数 且 phase=AllReady`,**所需预热节点数 = min(ceil(单元总卡数/节点卡数), 池节点数)**(不满足则告知用户改节点数/新建) → 确认方式(不使用/代建/已预热好) → `create_ckpt_warm_up_task` → 记录 `metadata.name`(或按 `obsUrl` 从 list 取) → 每 10s 用 `metadata.name` 轮询至 `AllReady`(禁用 label 名查询)。④ 四参数: 名称 `^[a-z][a-z0-9-]{2,28}[a-z0-9]$`(4–30)、`obsUrl=MODEL_PATH`、`replicas=min(ceil(单元总卡数/节点卡数), 池节点数)`、`maxCacheSize=MODEL_WEIGHT_GB+5G`。⑤ **卡余量不足直接排队**: `availableResources.card < 单元总卡数` → 打印"仅剩 X 卡,需 Y 卡,服务将进入排队(Pending),资源释放后自动调度"并继续创建(`async_scheduling=true` 已注入),**不阻断、不改小 `custom_spec`**。⑥ **`custom_spec` 必须经脚本校验**: 预热模式下 prefill/decode 的 `custom_spec` 由 `scripts/compute_custom_spec.py` 按 guide §6 计算(节点总量口径、预留 25 核/150G、内存再扣预热任务已占用 `resourceRequirement.memory`)并做聚合校验,禁止手算后直接下发。
+**不使用**: 用户选"不使用" → 记录 `IMAGE_WARMUP_MODE=off`、`MODEL_WARMUP_MODE=off`,按正常 OBS/SWR 部署,不涉及 resource-pool;**使用**: 先确保 `resource-pool-management` 可用(未装则 skill 主动代装,装不上给地址,用户可装后继续或跳过预热正常部署),再按 `references/model-image-warmup-guide.md` 执行镜像/模型预热(**确认串行、创建+轮询并行、独立失败互不阻断**;依赖安装串行)。
+**记录(强制)**: 方案输入必须记录 `IMAGE_WARMUP_MODE`/`MODEL_WARMUP_MODE ∈ {off, create, prewarmed}`;任一未记录 = 4.3 未完成,4.3 **禁止**构建请求体。
+预热接口"不存在/未注册"→打印跳过并记 `off`,继续正常部署。

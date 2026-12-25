@@ -8,7 +8,7 @@
 
 ## 一、控制台手动部署分步操作(方式 B)
 
-> 适用: 用户不便提供 IAM Token,或希望保留人工确认每个配置项。以下为通用分步指导,**各步骤取值按 SKILL.md 步骤 4.4 的 3 种部署形式映射表选用**。控制台路径以实际版本为准(公有云新版入口: 左侧菜单 **模型推理 > 在线推理**;部分版本为 **模型部署 > 在线服务**)。
+> 适用: 用户不便提供 IAM Token,或希望保留人工确认每个配置项。以下为通用分步指导,**各步骤取值按 SKILL.md 步骤 4.6 的 3 种部署形式映射表选用**。控制台路径以实际版本为准(公有云新版入口: 左侧菜单 **模型推理 > 在线推理**;部分版本为 **模型部署 > 在线服务**)。
 
 ### 第 1 步 — 进入部署页面
 
@@ -29,9 +29,9 @@
 
 | 配置项 | 说明 | 推荐值 |
 |--------|------|--------|
-| 资源池类型 | 按 SKILL.md 4.1 确认的 POOL_TYPE: 公共资源池(开发测试,共享可能排队;须有 ASCEND 规格)/ 专属资源池(生产,独占) | **专属资源池**(默认)或 **公共资源池**(POOL_TYPE=公共时) |
-| 选择专属资源池 | 昇腾 NPU 专属资源池,芯片型号与步骤 3.0 确认一致(**仅 POOL_TYPE=专属时出现**;公共池无此项,直接进部署副本数) | 用户资源池 |
-| 部署副本数 R | 副本数 R(group_configs[].count,可靠性维度),默认 R=1 单副本;可靠性需求 R>1 多副本(平台内置流量分发) | **1**(默认)或 >1(步骤 1.1c 决策;节点数按总卡数 = 部署单元 × 推理单元 × TP × 实例数 N 动态推导) |
+| 资源池类型 | 按 SKILL.md 4.2 确认的 POOL_TYPE: 公共资源池(开发测试,共享可能排队;须有 ASCEND 规格)/ 专属资源池(生产,独占) | **专属资源池**(默认)或 **公共资源池**(POOL_TYPE=公共时) |
+| 选择专属资源池 | 昇腾 NPU 专属资源池,芯片型号与步骤 1.2 确认一致(**仅 POOL_TYPE=专属时出现**;公共池无此项,直接进部署副本数) | 用户资源池 |
+| 部署副本数 R | 副本数 R(group_configs[].count,可靠性维度),默认 R=1 单副本;可靠性需求 R>1 多副本(平台内置流量分发) | **1**(默认)或 >1(步骤 1.3b 决策;节点数按总卡数 = 部署单元 × 推理单元 × TP × 实例数 N 动态推导) |
 
 ### 第 4 步 — 模型配置
 
@@ -39,14 +39,14 @@
 |--------|------|--------|
 | 模型来源 | 选择模型来源 | 自定义模型 |
 | 存储类型 | 选择权重位置 | 对象存储 OBS - 对象桶 |
-| 存储地址(权重) | 选择权重 OBS 位置 | `obs://<bucket>/<prefix>/model/<模型目录>`(SKILL.md 步骤 1.2 的 `MODEL_PATH`) |
+| 存储地址(权重) | 选择权重 OBS 位置 | `obs://<bucket>/<prefix>/model/<模型目录>`(SKILL.md 步骤 1.4 的 `MODEL_PATH`) |
 | 权重挂载路径 | 权重在容器内的只读挂载路径 | **`/home/ma-user/model`**(与启动脚本 `MODEL_PATH` 默认值一致) |
 | 本地存储加速   | 开启本地存储加速后，文件会下载到节点上，如原始存储地址路径上的文件发生变化，将无法实时更新，若需更新请重启服务。 | 开启                                                         |
 
 ### 第 5 步 — 单元配置(角色/推理单元,含启动命令/健康检查/文件存储挂载)
 
 > **单元配置是部署核心**: 推理单元(角色)、镜像、环境变量、启动命令、三层探针、code 目录文件存储挂载全部在本步配置。各推理单元配置项逐一填写后,再按下方"启动命令/健康检查"子项为每个单元配置探针与启动命令。
-> **⚠️ 字段边界(强制,填写时逐项对照本表格字段清单)**: 本步**只包含下表列出的配置项**——单元名称/单元内实例数/单元实例规格/镜像类型/环境变量/文件存储挂载/启动命令,加上下方"健康检查"子项(启动/就绪/存活探针+探针参数)。**本步没有"容器端口"配置项**——容器端口属**第 6 步部署管理配置**,是**服务级对外端口,单一值 8080**。PD 分离的 prefill/decode 差异端口(8080/7100)与角色区分**均已由 cmd 指向的专用脚本承载(start_vllm_<role>.sh),无需在本步"环境变量"子项注入任何项**;**禁止**写入第 6 步容器端口。速查表(如 SKILL.md 4.2)中的关键值仅作提示,**字段归属以本表格为准**。
+> **⚠️ 字段边界(强制,填写时逐项对照本表格字段清单)**: 本步**只包含下表列出的配置项**——单元名称/单元内实例数/单元实例规格/镜像类型/环境变量/文件存储挂载/启动命令,加上下方"健康检查"子项(启动/就绪/存活探针+探针参数)。**本步没有"容器端口"配置项**——容器端口属**第 6 步部署管理配置**,是**服务级对外端口,单一值 8080**。PD 分离的 prefill/decode 差异端口(8080/7100)与角色区分**均已由 cmd 指向的专用脚本承载(start_vllm_<role>.sh),无需在本步"环境变量"子项注入任何项**;**禁止**写入第 6 步容器端口。速查表(如 SKILL.md 4.6)中的关键值仅作提示,**字段归属以本表格为准**。
 
 | 配置项 | 说明 | 推荐值 |
 |--------|------|--------|
@@ -54,7 +54,7 @@
 | 单元内实例数(资源实例数) | 单元内实例数(即 API 的 `unit_configs[].count`) | single=1;**multi_node: master=1, worker=N-1**(N=data-parallel-size,用户选;N=2 时 master=1 + worker=1);**PD 分离: routeserver=1, prefill=跨节点数(PP 节点数或 DP 节点数,以文档为准), decode=跨节点数(DP 节点数);ModelArts 平台无 PP/PCP/DCP 概念,跨节点 PP/DP 经 count 表达,节点内 PCP/DCP 经每实例卡数表达** |
 | 单元实例规格 | 预置规格;**PD 分离 routeserver 按池类型选规格**(routeserver 不消耗 NPU: 专属池无 0 卡预置规格,公共池不支持自定义规格) | single/multi_node: 按节点卡数选预置规格(如 `npu=2`);**pd prefill/decode: 每实例单节点内所有并行度乘积**(prefill=TP×PCP,decode=TP×DCP,以文档为准;如 Kimi K3.1 Pro Prefill TP=4×PCP=4=16 卡占满 A3 单节点,违反=vLLM `local_world_size=TP×PCP` 启动 worker,实例规格 npu<TP×PCP 时 local_rank 越界 `out of bounds` 崩溃);**pd routeserver: 专属池自定义规格 `card=0.0`**(统一 0卡 8u32g,如 `{"arch":"arm64","card":0.0,"cpu":8,"memory":32768.0}`);**公共池选预置 CPU 规格 `vcpus≥4` 且 `memory≥16GB`**(如 `modelarts.vm.arm.cpu.8u.32g`,无自定义规格入口);`recovery=Instance`+`termination_grace=1s` 三种形态所有推理单元共用(routeserver 与其他单元一致,不特殊化) |
 | 镜像类型 | 自定义镜像 | **容器镜像服务 SWR** 中的 `SWR_IMAGE_ADDRESS`(步骤 2;tag 以模型文档确认的版本为准,不要用 `latest`);**PD 分离 routeserver 单元镜像用 RouteServer 镜像 `ROUTESERVER_SWR_IMAGE_ADDRESS`,prefill/decode 用 vllm 镜像 `SWR_IMAGE_ADDRESS`** |
-| 环境变量                 | **仅注入部署单元配置项,其余脚本自动推导/有默认值**(见 SKILL.md 4.4 分类速查表) | **无需填 `TP_SIZE`/`PORT`/`DATA_PARALLEL_SIZE`/`PREFILL_DP_SIZE`/`DECODE_DP_SIZE`**(脚本按资源池实例规格自动推导、按角色内置默认值,multi_node 的 `DATA_PARALLEL_SIZE=N` 与 PD 的 `PREFILL_DP_SIZE`/`DECODE_DP_SIZE` 由模板按 1.2 确认值固定填入并 export);pd(PD 分离)3 个推理单元 cmd 各自指向专用脚本(角色由脚本文件名区分),**无需注入任何环境变量**。`MODEL_PATH`/`PORT`/昇腾环境变量等**不用填**(容器内固定/模板默认,PD 三角色 PORT 已在脚本内置 routeserver=8080/prefill=8080/decode=7100)。**部署形式已固定在生成的脚本中,无需也不应再传 `DEPLOY_FORM` 环境变量** |
+| 环境变量                 | **仅注入部署单元配置项,其余脚本自动推导/有默认值**(见 SKILL.md 4.4 分类速查表) | **无需填 `TP_SIZE`/`PORT`/`DATA_PARALLEL_SIZE`/`PREFILL_DP_SIZE`/`DECODE_DP_SIZE`**(脚本按资源池实例规格自动推导、按角色内置默认值,multi_node 的 `DATA_PARALLEL_SIZE=N` 与 PD 的 `PREFILL_DP_SIZE`/`DECODE_DP_SIZE` 由模板按 1.3b 确认值固定填入并 export);pd(PD 分离)3 个推理单元 cmd 各自指向专用脚本(角色由脚本文件名区分),**无需注入任何环境变量**。`MODEL_PATH`/`PORT`/昇腾环境变量等**不用填**(容器内固定/模板默认,PD 三角色 PORT 已在脚本内置 routeserver=8080/prefill=8080/decode=7100)。**部署形式已固定在生成的脚本中,无需也不应再传 `DEPLOY_FORM` 环境变量** |
 | 文件存储挂载(code 目录)  | 部署脚本目录,关键                                            | **存储地址 `CODE_OBS_PATH`(如 `obs://<bucket>/models/code/`)→ 挂载路径 `/home/ma-user/code/`→ 本地存储加速`开启`**;`start_vllm[_<role>].sh`/`health_check[_<role>].sh`/`get_master_ip.py` 均经此挂载访问,命令一律用容器内路径 `bash /home/ma-user/code/...` |
 
 **健康检查(每个推理单元均需配置,关键)**
@@ -97,11 +97,11 @@
 
 1. 核对全部配置后,单击 **"确定部署"**(或 **"确认部署"**)。
 2. 部署一般耗时几分钟到几十分钟,在服务列表等待状态变为 **"运行中"**;若反复重启,优先检查健康检查启动延迟与失败次数配置(见常见排查)。
-3. 部署完成后,在服务详情页获取 **"公网调用 URL"**(`access_address`),进入 SKILL.md 步骤 6 验证。
+3. 部署完成后,在服务详情页获取 **"公网调用 URL"**(`access_address`),进入 SKILL.md 步骤 7 验证(方式 B 不进入步骤 6 监控,手动排障指引见 `references/post-deploy-monitor.md` §8)。
 
 ### 3 种部署形式控制台配置速查
 
-> 统一单部署单元;副本数 R 与实例数 N 由步骤 1.1c 两维独立决策(默认单副本单实例 R=1, N=1;可靠性需求时 R>1,并发需求时 N>1,两维独立升级)。
+> 统一单部署单元;副本数 R 与实例数 N 由步骤 1.3b 两维独立决策(默认单副本单实例 R=1, N=1;可靠性需求时 R>1,并发需求时 N>1,两维独立升级)。
 
 | 部署形式 | 部署副本数 | 单元数 | 单元名 | 单元内实例数(count) | 亲和调度 | **需在部署单元/模型配置中处理的项** |
 |---------|-----------|--------|--------|---------------------|---------|-------------|
@@ -145,7 +145,7 @@
           "role": "COMMON",
           "custom_spec": {"arch": "arm64", "card": 0.0, "cpu": 8, "memory": 32768.0},  # 专属池 routeserver 不消耗 NPU 卡,用 custom_spec card=0;公共池用预置 CPU 规格 flavor(vcpus≥4/内存≥16GB)
           "cmd": "bash /home/ma-user/code/start_vllm_routeserver.sh",
-          "image": {"source": "SWR", "swr_path": "swr.cn-north-4.myhuaweicloud.com/my-org/hw_rs:0.1.0"},  # RouteServer 镜像,非 vllm-ascend 镜像
+          "image": {"source": "SWR", "swr_path": "swr.cn-north-4.myhuaweicloud.com/my-org/hw_rs:0.2.1"},  # RouteServer 镜像,非 vllm-ascend 镜像
           "files": [
             {"address": "obs://my-bucket/llm/code/", "mount_path": "/home/ma-user/code/", "source": "OBS", "type": "FILE", "read_only": true, "host_cache": true}
           ],
@@ -195,7 +195,7 @@
 }
 ```
 
-> **⚠️ 创建请求体自检(强制,提交前逐项核对;实测缺项必报 4xx)**: ① **OBS 目录地址一律以 `/` 结尾**(模型与 code 均如此,如 `obs://bucket/dir/`;缺尾斜杠报 `400 ModelArts.6709 Invalid obs directory url format`);② **`group_configs[].advanced_config` 必填且含 `port`/`protocol`**(本平台强制,仅给 `upgrade_config` 仍报 `400 ModelArts.6400 advanced_config.port must not be null`);③ **模型预热**: `model` 除 `source_name`(=`metadata.labels["os.modelarts/name"]`)与 `address`(=原始 MODEL_PATH)外,**必须同时带 `os_warm_up: true` 与 `file_sys: ""`**——仅传 `source_name` 时平台回显 `os_warm_up: false`、预热不生效;④ **更新配置(update_infer_service)**: 必须提供**新版本号**(如 `1.0.1`,同版本仅可改 description,否则报 `400 ModelArts.8031`);若报 `400 ModelArts.6758 Cannot choose the pool`(即使池 ACTIVE、卡空闲),说明该池原地更新不可行,**改用正确请求体新建服务**,旧服务 STOPPED 后确认删除。
+> **⚠️ 创建请求体自检(强制,提交前逐项核对;实测缺项必报 4xx)**: ① **OBS 目录地址一律以 `/` 结尾**(模型与 code 均如此,如 `obs://bucket/dir/`;缺尾斜杠报 `400 ModelArts.6709 Invalid obs directory url format`);② **`group_configs[].advanced_config` 必填且含 `port`/`protocol`**(本平台强制,仅给 `upgrade_config` 仍报 `400 ModelArts.6400 advanced_config.port must not be null`);③ **模型预热**: `model` 除 `source_name`(=`metadata.labels["os.modelarts/name"]`)与 `address`(=原始 MODEL_PATH)外,**必须同时带 `os_warm_up: true` 与 `file_sys: ""`**——仅传 `source_name` 时平台回显 `os_warm_up: false`、预热不生效;④ **更新配置(update_infer_service)**: 必须提供**新版本号**(如 `1.0.1`,同版本仅可改 description,否则报 `400 ModelArts.8031`);若报 `400 ModelArts.6758 Cannot choose the pool`(即使池 ACTIVE、卡空闲),说明该池原地更新不可行,**改用正确请求体新建服务**,旧服务 STOPPED 后确认删除;⑤ **`advanced_config.ports` 若存在不得包含主 `port`**(报 `400 ModelArts.6400`),单端口服务省略 `ports`;⑥ 用户未主动要求时**不得**传 `lts_strategy`/`log_configs`(新建服务默认关闭 LTS,见 `api-deploy-rules.md` A12)。
 
 > **多节点结构要点(与 PD 的差异)**: 多节点(multi_node)用 **2 个 unit_configs**(master count=1 + worker count=N-1,N=data-parallel-size 用户选;`group_configs[].count=1` 单副本)。**平台把 unit_configs[].count 解释为单元内资源实例数**(非单元副本数/group 级实例数);平台不会自动注入 `NODE_RANK`/`MASTER_ADDR`/`VC_WORKER_HOSTS` 等组网变量——**start_vllm.sh/get_master_ip.py 需自带确定性主从判定**(get_master_ip.py 优先读 `MASTER_ADDR`,其次 `VC_WORKER_HOSTS` 取第一个 IP 为 master,多网卡按本机 IP 遍历比较,禁止退回 127.0.0.1 导致全部实例判为 worker)。上方 JSON 示例是 **PD 分离三单元结构**(单部署单元内 routeserver + prefill + decode 三个推理单元);multi_node 用 2 个 unit_configs(master + worker);PD 分离用 3 个 unit_configs(routeserver + prefill + decode)。
 
@@ -211,7 +211,7 @@
 | `group_configs[].framework` | `"COMMON"` | 框架类型 |
 | `group_configs[].system_log_dump_enable` | `false` | 系统日志转储开关 |
 | `group_configs[].deploy_type` | `"MULTI"` | group 级部署类型 |
-| `group_configs[].advanced_config` | 对象,含 `protocol`/`port`/`ports`/`network_isolation_enable`/`deploy_timeout_minutes`/`dynamic_routing_enable`/`mooncake_enable`/`custom_metrics_path`/`upgrade_config`/`service_secret` | **A5 的 `deploy_timeout_minutes: 300`、`port: 8080`、`protocol`、`upgrade_config`、`service_secret` 全在这个对象里**(非 A2/A3 骨架的顶层 `deploy_timeout_minutes`/`runtime_config.service_invoke.port`) |
+| `group_configs[].advanced_config` | 对象,含 `protocol`/`port`/`network_isolation_enable`/`deploy_timeout_minutes`/`dynamic_routing_enable`/`mooncake_enable`/`custom_metrics_path`/`upgrade_config`/`service_secret`;**`ports` 仅在需要额外端口时填写,且不得包含主 `port` 的值**(平台把 `ports` 解释为额外端口,重复报 `400 ModelArts.6400 Additional port X duplicates the main port X`;单端口服务省略 `ports`) | **A5 的 `deploy_timeout_minutes: 300`、`port: 8080`、`protocol`、`upgrade_config`、`service_secret` 全在这个对象里**(非 A2/A3 骨架的顶层 `deploy_timeout_minutes`/`runtime_config.service_invoke.port`) |
 | `group_configs[].secret_type` | `"dew"` | A5 控制台实测用 `dew`(A2/A3 骨架用 `agency`;两者平台均接受,但 A5 以 `dew` 为准) |
 | `unit_configs[].group_count` | `replicas` | 单元所属 group 内实例数 |
 | `unit_configs[].termination_grace` | `{"termination_grace_period_seconds": 30}` | 终止宽限期 |
@@ -247,7 +247,7 @@
 | `unit_configs[].name` | 是 | String | 单元名称。**single**: `role-1`;**multi_node**: `master` + `worker`(2 个推理单元);**PD 分离**: `routeserver`/`prefill`/`decode`(同一部署单元内)。**命名规范**: 只允许 0-16 字符,仅小写字母/数字/连字符 `-`,且以字母或数字开头结尾——**大写 `Prefill`/`Decode` 报 400** |
 | `unit_configs[].count` | 是 | Integer | **单元内资源实例数(实例数,非节点数)**: single=1;**multi_node: master=1, worker=N-1**(N=data-parallel-size,用户选;N=2 时 master=1 + worker=1);PD 分离: routeserver=1, prefill=跨节点数(PP 节点数或 DP 节点数,以文档为准), decode=跨节点数(DP 节点数) |
 | `unit_configs[].role` | 否 | String | 角色: `COMMON` |
-| `unit_configs[].flavor` | 是(专属池非 routeserver)/ 否(专属池 routeserver 用 custom_spec)/ 是(公共池全部单元含 routeserver) | String | **推理实例规格**: **专属池**从**查询纳管资源池详情(ShowInferServiceCluster)** `GET /v2/{project_id}/services/clusters/{pool_id}` 获取(见 SKILL.md 步骤 0 第 ⑦ 条): 响应 `flavors[]` 中按 `ascend.npu`(实际使用卡数,一般 `card=npu`,A3 `card×2=npu`;**以 `npu` 为准**)选所需卡数条目,取其 `id`(如 `modelarts.vm.arm.16u.64g.npu.16snt9c`);**公共池**从 `GET /v2/{project_id}/services/flavors?type=MANAGED` 响应 `data[]` 中 `category=ASCEND` 按 `ascend.npu` 取(routeserver 选 `category=CPU` 且 `vcpus≥4`/内存≥16GB,`sold_out=true` 剔除,见 SKILL.md API 部署前置校验第 1.5 条)。**禁止从节点规格推导**(前缀 `vm`/`bm` 与内存取整档无法从节点规格得出);**禁止填资源池节点规格**(如 `modelarts.bm.npu.arm.ssd`——这是 ECS 物理机 flavor,报 `400 ModelArts.6404 Flavor not found`)。**PD 分离 routeserver 单元例外**: routeserver 不消耗 NPU 卡——**专属池**资源池无 0 卡预置 flavor,必须用 `custom_spec`(JSON,`card=0.0` + `cpu`/`memory`/`arch`)替代 `flavor`(`recovery=Instance`+`termination_grace=1s` 与其他单元一致,骨架统一注入,不特殊化;方式 A 用 `--routeserver-custom-spec '<JSON>'` 自动注入);**公共池**不支持自定义规格,routeserver 用预置 CPU 规格 flavor(vcpus≥4/内存≥16GB) |
+| `unit_configs[].flavor` | 是(专属池非 routeserver)/ 否(专属池 routeserver 用 custom_spec)/ 是(公共池全部单元含 routeserver) | String | **推理实例规格**: **专属池**从**查询纳管资源池详情(ShowInferServiceCluster)** `GET /v2/{project_id}/services/clusters/{pool_id}` 获取(见 SKILL.md `references/api-deploy-rules.md` A3): 响应 `flavors[]` 中按 `ascend.npu`(实际使用卡数,一般 `card=npu`,A3 `card×2=npu`;**以 `npu` 为准**)选所需卡数条目,取其 `id`(如 `modelarts.vm.arm.16u.64g.npu.16snt9c`);**公共池**从 `GET /v2/{project_id}/services/flavors?type=MANAGED` 响应 `data[]` 中 `category=ASCEND` 按 `ascend.npu` 取(routeserver 选 `category=CPU` 且 `vcpus≥4`/内存≥16GB,`sold_out=true` 剔除,见 SKILL.md `references/api-deploy-rules.md` A3)。**禁止从节点规格推导**(前缀 `vm`/`bm` 与内存取整档无法从节点规格得出);**禁止填资源池节点规格**(如 `modelarts.bm.npu.arm.ssd`——这是 ECS 物理机 flavor,报 `400 ModelArts.6404 Flavor not found`)。**PD 分离 routeserver 单元例外**: routeserver 不消耗 NPU 卡——**专属池**资源池无 0 卡预置 flavor,必须用 `custom_spec`(JSON,`card=0.0` + `cpu`/`memory`/`arch`)替代 `flavor`(`recovery=Instance`+`termination_grace=1s` 与其他单元一致,骨架统一注入,不特殊化;方式 A 用 `--routeserver-custom-spec '<JSON>'` 自动注入);**公共池**不支持自定义规格,routeserver 用预置 CPU 规格 flavor(vcpus≥4/内存≥16GB) |
 | `unit_configs[].cmd` | 是 | String | 启动命令 `bash /home/ma-user/code/start_vllm[_<role>].sh`(standard 角色名映射专用脚本,单 role 用 start_vllm.sh;非标准名回退统一脚本,经 --role-extra-json 覆盖) |
 | `unit_configs[].envs` | 否 | Object | 环境变量(**标准三形态无需注入**:pd 角色由 cmd 指向 `start_vllm_<role>.sh` 区分,`PORT` 已在脚本内按角色内置默认值;multi_node/pd 节点主从角色由 `get_master_ip.py` 读 rank table 自动判定;pd routeserver 单元可选注入 `PREFILLER_HOSTS_ENV` 等兜底,及 `PREFILL_DP_SIZE`/`DECODE_DP_SIZE` master 集合模式——默认 1=独立引擎全部实例路由,仅 MoE 单引擎跨实例 DP 传实例数) |
 | `unit_configs[].image` | **是** | Object | SWR 镜像: `source`=SWR、`swr_path`=SWR_IMAGE_ADDRESS |
@@ -351,3 +351,42 @@
 | 超节点亲和组(multi_node) | 无 | **=N**(实例数: 跨节点子场景 N=跨节点数,单节点多实例子场景 N=实例数),确保多实例调度到同一超节点 | 跨超节点通信带宽低,直接报业务错误 |
 | PD 分离(pd) | 无 | **单部署单元内 3 个推理单元(routeserver + prefill + decode)**,cmd 各自指向 start_vllm_routeserver/prefill/decode.sh(无需注入任何 envs,PORT 已在脚本内按角色内置默认值;routeserver 单元运行 RouteServer 单例,启动以 RouteServer 镜像运行(镜像内含 route-server/config_generator/模板,运行时按 rank table 生成 route-server.yaml 后 exec 镜像内 route-server) | PD 分离平台承载,单部署单元三 unit |
 | PD 分离(pd) | 无 | **单单元 N 节点**(`unit_configs[].count`=N),vLLM 引擎内部 PD 分工,无需 `VLLM_ROLE` | 对齐官方 glm_5_2.sh 单引擎 DP 形态 |
+
+## 九、方式 B 打印规则(由 SKILL.md 步骤 4.4 引用)
+
+**方式 B 不索要 API 环境信息(强制)**: 用户选择方式 B 后,**不得向用户索要 ModelArts 域名、工作空间名、资源池名称、project-id 等 API 部署(方式 A)才需要的参数**——控制台部署时这些都在控制台页面上由用户直接选择。打印指导前只需确认**方式 B 自身需要的输入**: 服务名(按 `references/model-image-warmup-guide.md` §8 自动生成或让用户填)、部署形式/资源规格(步骤 1.1/1.2 已确认)。**唯一例外**: 打印完整指导后,按本小节末尾的强制要求主动询问一次"是否需要 API 代为部署(方式 A)"——那是给出选项,不是索要参数。
+**公共池控制台差异(仅 POOL_TYPE=公共池)**: 第 3 步资源池类型选**公共资源池**(无"选择专属资源池"项,部署副本数照常)。
+**公共池 PD routeserver 规格(仅 pd 形式)**: 第 5 步 5.1 实例规格处选**公共池预置 CPU 规格(vcpus≥4/内存≥16GB)**,公共池无自定义规格入口;专属池保持自定义规格 card=0 不变,single/multi_node 无 routeserver 单元不涉及。
+**本小节是打印输出模板,不是让用户查阅的文档。** 用户选择方式 B 后,skill 按 **`references/modelarts-console-guide.md` 第一节的 9 步结构**完整打印到对话中,并把所有占位符(`{CODE_OBS_PATH}`/`{MODEL_PATH}`/`SWR_IMAGE_ADDRESS`/服务名/场景取值等)替换为 4.1 方案输入的实际值,输出一份该模型专属的分步指导。控制台路径以实际版本为准(公有云新版入口: 左侧菜单 **模型推理 > 在线推理**;部分版本为 **模型部署 > 在线服务**)。
+**打印格式(强制)**: 每步用 `**第 N 步 — <标题>**` 开头(1 进入部署页面 / 2 基础信息 / 3 资源配置 / 4 模型配置 / 5 单元配置(含启动命令/健康检查/文件存储挂载) / 6 部署管理配置 / 7 部署超时时间 / 8 亲和调度 / 9 确认部署),下方列出该步要做的具体动作与**已填好的具体值**(不是占位符、不是"按场景选择"式描述);3 种部署形式差异(见 4.4 与 reference 速查表)在打印时直接展开为该形式对应的确定值。整个输出必须自包含——用户无需打开任何其他文件。**关键取值速查与字段归属**(每个值填到其标注的归属步骤,禁止跨步骤放置)见 `references/modelarts-console-guide.md` 第一节分步骤表格,速览: 服务名大小写字母/数字/中划线/下划线/中文,1-128 位,禁小数点等特殊字符(第 2 步);权重挂载 `/home/ma-user/model`(第 4 步);code 挂载 `CODE_OBS_PATH → /home/ma-user/code/`(第 5 步 5.5 文件存储挂载);镜像 `SWR_IMAGE_ADDRESS`(tag 以模型文档为准,勿用 latest)(第 5 步 5.1 推理单元基础);单元副本数 R/实例数 N(第 5 步 5.1);**容器端口 8080 仅属第 6 步部署管理配置,第 5 步无"容器端口"项**(见下方端口层级规则);探针命令 `bash /home/ma-user/code/health_check[_<role>].sh startup|readiness|liveness`(按单元指向,第 5 步 5.4);启动延迟 **60s**/失败次数 **300**/超时 60s/周期 60s(第 5 步 5.4);启动命令 **`bash /home/ma-user/code/start_vllm[_<role>].sh`**(按单元指向,禁 sh)(第 5 步 5.3);PD 单元名小写 `routeserver`/`prefill`/`decode`(第 5 步 5.1);pd 三单元 cmd 各自指向 `start_vllm_<role>.sh`(**无需注入任何 envs**,PORT 已在脚本内按角色内置默认值),与第 6 步"容器端口"(8080)是两个层级;multi_node 亲和调度强亲和指向同一超节点(亲和组实例数=N)(第 8 步)。
+**端口层级强制规则(强制,违反=指导作废)**: 端口在控制台指导中出现于**两个不同层级**,必须严格区分归属:
+① **第 5 步单元配置-环境变量(角色端口)**: PD 分离时**三单元无需注入任何环境变量**(`PORT` 已在脚本内按角色内置默认值 routeserver=8080/prefill=8080/decode=7100,角色由 cmd 指向 `start_vllm_<role>.sh` 区分)——与第 6 步"容器端口"(8080)是两个层级;非 PD 分离场景 envs 不填(脚本默认 8080,与下方"环境变量唯一来源"规则一致)**;
+② **第 6 步部署管理配置-容器端口**: **单一值 8080**,是**服务级对外端口**(与启动脚本 `PORT` 默认值一致,console-guide.md 第 6 步)。**禁止**将 PD 三角色差异端口填入第 6 步"容器端口"(该处只接受单一 8080);**禁止**在第 5 步单元配置中写入"容器端口"配置项(该表格无此字段,console-guide.md 第 5 步)。
+**字段归属强制校验(强制,打印前逐项核对)**: 打印 9 步指导前,必须按 `references/modelarts-console-guide.md` 第一节该步骤表格的**实际字段清单**逐项核对待填值——速查表仅提示"有哪些关键值",**字段归属以 console-guide.md 分步骤表格为准**;凡速查表中的值,必须确认其归属步骤与该步骤表格确有对应字段后才填入,表格中不存在的字段(如第 5 步的"容器端口")一律禁止写入,无论速查表是否出现。打印完成后对每个已填值做反向自检(依据=console-guide.md 哪一行),发现越级/错位立即修正后再输出。
+**第 5 步单元配置中环境变量唯一来源(强制)**: 只列 4.6 表格该场景行第 4 列"需处理"单元格要求的项——该列写"无需注入"则直接写"无需填写任何环境变量"(**pd 三单元即如此:角色由 cmd 指向 `start_vllm_<role>.sh` 区分,PORT 已在脚本内按角色内置默认值**);**禁止自行展开脚本默认值参数**(`TP_SIZE`/`MODEL_PATH`/`PORT`(含 PD 三角色差异端口)/昇腾环境变量/`MODEL_NAME` 等一律不列,脚本已有默认值或自动推导);**pd routeserver 单元可选注入 `PREFILLER_HOSTS_ENV`/`PREFILLER_PORTS_ENV`/`DECODER_HOSTS_ENV`/`DECODER_PORTS_ENV` 作为兜底**(平台未注入 `GLOBAL_RANK_TABLE_FILE_PATH` 时,routeserver 从 envs 推导 hosts;平台已注入时 rank table 优先)与 `PREFILL_DP_SIZE`/`DECODE_DP_SIZE`(master 集合模式: 默认 1=独立引擎,全部实例均为接受请求的 master,routeserver 路由全部 P;仅 MoE 单引擎跨实例 DP 传实例数,routeserver 仅路由组内首 P)。**部署形式已固定在脚本中,无需也不应再传 `DEPLOY_FORM` 环境变量**。
+**文件存储挂载必须完整打印(强制)**: 第 5 步打印时**必须包含"文件存储挂载"子项**——code 目录(`CODE_OBS_PATH` 实际值)挂载到 `/home/ma-user/code/`(权重已在第 4 步模型配置挂载到 `/home/ma-user/model`,本步不重复),不得遗漏。缺失会导致启动/探针脚本无法访问(报 `can't open file`)。
+**第 5 步子章节固定打印顺序(强制,所有 3 种部署形态统一适用,违反=指导可读性差)**: 第 5 步单元配置打印时**必须按以下 5 个子章节的固定顺序展开**(用 `### 5.x <子标题>` 或 `**5.x <子标题>**` 标记),**禁止调整顺序、禁止省略子章节**(single 形态"5.2 环境变量"无注入项时也保留该子标题,正文写"无需填写任何环境变量",见"环境变量唯一来源"规则);multi_node/pd 形态每个推理单元都按此 5 子章节展开(单元名前缀如 `5.1.1 推理单元基础(master)` / `5.1.2 推理单元基础(worker)`):
+1. **5.1 推理单元基础** — 单元名称(single=`master`;multi_node=`master`+`worker`;pd=`routeserver`+`prefill`+`decode`,小写)、单元副本数 R(`group_count`,1.3b 确认值默认 1)、单元部署实例数 N(`count`,按形态自适应:single=1/multi_node master=1 worker=N-1/pd routeserver=1 prefill=跨节点数(PP 节点数或 DP 节点数) decode=跨节点数(DP 节点数))、实例规格(npu=本单元单实例卡数,single/multi_node=flavor TP_SIZE,**pd prefill/decode=flavor 每实例单节点内所有并行度乘积 TP×PCP 或 TP×DCP(以文档为准)**,**pd routeserver: 专属池 custom_spec card=0 替代 flavor(资源池无 0 卡预置规格),公共池选预置 CPU 规格 flavor(vcpus≥4/16GB)**;`recovery=Instance`+`termination_grace=1s` 三种形态共用,routeserver 不消耗 NPU)、镜像地址(`SWR_IMAGE_ADDRESS`,3 种形态共用);
+2. **5.2 环境变量** — 按下方"环境变量唯一来源"规则:single 形态写"无需填写任何环境变量";multi_node 写 ModelArts 自动注入项(`GLOBAL_RANK_TABLE_FILE_PATH`/`POD_IP`,**用户不手动填,仅说明由平台注入**)与 `DP_LB_MODE`(可选,默认加 `--headless`);pd 三单元无需注入任何环境变量(角色由 cmd 指向 `start_vllm_<role>.sh` 区分,PORT 已在脚本内按角色内置默认值 routeserver=8080/prefill=8080/decode=7100);**pd routeserver 单元可选注入 `PREFILLER_HOSTS_ENV`/`PREFILLER_PORTS_ENV`/`DECODER_HOSTS_ENV`/`DECODER_PORTS_ENV` 作为兜底**(平台未注入 `GLOBAL_RANK_TABLE_FILE_PATH` 时,routeserver 从 envs 推导 hosts;平台已注入时 rank table 优先)与 `PREFILL_DP_SIZE`/`DECODE_DP_SIZE`(master 集合模式,默认 1=独立引擎全部实例路由),
+3. **5.3 文件存储挂载** — 仅 code 目录表格(`CODE_OBS_PATH` → `/home/ma-user/code/`,勾选 host_cache);**权重已在第 4 步模型配置挂载,本步不重复挂载**;3 种形态共用(多实例/pd 各单元共享同一 code 目录)。**必须在启动命令/健康检查子章节之前打印**——启动命令与探针命令引用 `/home/ma-user/code/`,文件存储挂载先于命令子章节说明挂载关系;
+4. **5.4 健康检查** — 三层探针表格(启动/就绪/存活),每层含命令 `bash /home/ma-user/code/health_check[_<role>].sh startup|readiness|liveness`(single 为 health_check.sh,multi_node/pd 按单元指向 `health_check_<role>.sh`)+ 启动延迟 **60s** + 超时 60s + 周期 60s + 失败次数 **300**;3 种形态探针行为差异(single/单实例探本地 /health;multi_node worker 探 master /health;pd decode 独立 API 端口、pd routeserver 查 route-server 进程、readiness 探 HTTP)在表格下方注释说明,不在表格中分裂列;
+5. **5.5 启动命令** — `bash /home/ma-user/code/start_vllm[_<role>].sh`(禁 sh,按单元指向各自专用脚本: single=start_vllm.sh,multi_node=start_vllm_master.sh/start_vllm_worker.sh,pd=start_vllm_routeserver.sh/start_vllm_prefill.sh/start_vllm_decode.sh;pd routeserver 脚本优先从 `GLOBAL_RANK_TABLE_FILE_PATH` 推导 prefiller/decoder hosts 与 ports(按 `PREFILL_DP_SIZE`/`DECODE_DP_SIZE` 模式取 master 集合: 默认独立引擎=全部实例,单引擎跨实例 DP=仅组内首实例),平台未注入 rank table 时 fallback 到 `PREFILLER_HOSTS_ENV`/`DECODER_HOSTS_ENV` 等 envs,复制 `routeserver/` 到 /tmp 经 config_generator 生成 route-server.yaml 后 exec 运行 RouteServer,部署时无需也不应让用户填写 hosts/ports 占位符);
+**输出自包含(强制)**: 各步打印时把占位符全部替换为该模型的确定值;`references/modelarts-console-guide.md` 与 `references/deployment-form-decision.md` 仅供 skill 填充取值时参考,**不推给用户**。
+**控制台指导展示后主动询问 API 部署(强制)**: 输出完整 9 步控制台指导后,**必须立即用 AskUserQuestion 交互式询问**: 是否由 skill 直接通过 API 代为部署(方式 A)?(options: 代为部署(委托 infer2-management skill) / 自己在控制台操作)。若用户同意,按 4.3 方式 A 执行;若用户选择控制台操作,则结束交付。**不得默认用户自己操作控制台,也不得默认替用户部署——必须询问**;**禁止**输出指导后不加询问静默等待。
+
+## 十、3 种部署形式 → 部署配置完整映射(由 SKILL.md 步骤 4.6 引用)
+
+### 4.4 3 种部署形式 → 部署配置映射(API group_configs/unit_configs 与控制台单元共用)
+
+下表同时适用于方式 A(API `group_configs[]`/`unit_configs[]` 字段)与方式 B(控制台单元配置/环境变量);**完整映射表、环境变量分类速查(①脚本自动推导/默认值 `TP_SIZE`/`PORT`/`MAX_MODEL_LEN`/`DTYPE`/`MODEL_NAME` ②容器内固定 `MODEL_PATH` ③PD 角色由 cmd 指向的脚本文件名区分,无需平台注入环境变量)与控制台速查表见 `references/modelarts-console-guide.md` 第一节与第六节**。要点速览:
+
+| 部署形式 | 推理单元(group 0/1/...) | R | 需在部署单元/模型配置中处理的项 | 探针 |
+|---------|-------------------------------|--------|------------------------------|------|
+| **single** | 1(group 0=master) | 1/R | 无需注入(`TP_SIZE`/`MODEL_NAME` 脚本默认值已按 3.1 查文档填充) | 探本地 /health |
+| **multi_node** | **2**(group 0=master count=1, group 1=worker count=N-1) | 1/R | master/worker 单元各运行专用脚本 `start_vllm_master.sh`/`start_vllm_worker.sh`(master 不加 --headless;worker 加 --headless,默认加,`DP_LB_MODE=external\|hybrid` 时不加);ModelArts 注入 `GLOBAL_RANK_TABLE_FILE_PATH`/`POD_IP`,两脚本各自 `get_master_ip.py 0` 推导;**超节点亲和组=N** | master 探本地 /health;worker 探 master /health |
+| **pd** | **3**(group 0=routeserver, group 1=prefill, group 2=decode) | 1/R | **同一部署单元内 3 个推理单元,cmd 各自指向专用脚本(routeserver→`start_vllm_routeserver.sh`/prefill→`start_vllm_prefill.sh`/decode→`start_vllm_decode.sh`,无需注入任何 envs)**: ① routeserver(group 0,**专属池 custom_spec card=0 替代 flavor**(资源池无 0 卡预置规格),**公共池用预置 CPU 规格 flavor(vcpus≥4/16GB,经 `--role-extra-json` 注入)**,`recovery=Instance`+`termination_grace=1s` 与其他单元一致,实例数=1,运行 RouteServer 单例不运行 vllm serve、**镜像为 RouteServer 镜像 `ROUTESERVER_SWR_IMAGE_ADDRESS`**(方式 A 经 `--routeserver-image` 注入,方式 B 控制台选 RouteServer 镜像);方式 A 专属池用 `--routeserver-custom-spec '<JSON>'` 自动注入);② prefill(group 1,`count`=跨节点数(PP 节点数或 DP 节点数),实例规格 npu=TP×PCP,脚本内经 `get_master_ip.py 1` 判定单元内部主从);③ decode(group 2,`count`=跨节点数(DP 节点数),实例规格 npu=TP×DCP,脚本内经 `get_master_ip.py 2` 取 D 组 master,端口每实例递增);**启动顺序: 先 P 后 D 最后 RouteServer**;kv_port ≥28000(8卡)/≥36000(16卡),**推荐 ≥40000 高非常用段**(hostNetwork 下 pod 与节点其他进程共享端口空间,3xxxx 段实测发生过带外进程占用 kv_port+rank 致 Mooncake 线程启动失败,模板默认 prefill 40000/decode 40100) | routeserver 探 route-server 进程 + `/internal/worker/readiness`;prefill 探 group master /health;decode 探本地独立端口 /health |
+
+**结论**: 需要用户/部署配置处理的只有 multi_node(2 推理单元)+ pd(3 推理单元);**核心规范(强制)**: 第一推理单元(`unit_configs[0]`/group 0)不能是 worker/decode,必须是 master(single/multi_node)或 routeserver(PD 分离);非 single 形式 master/worker 角色均由 `get_master_ip.py <group_idx>` 按 group_idx 获取(multi_node=0;pd prefill=1;pd decode=2);`TP_SIZE`/健康检查失败次数 300 等已由脚本自动推导/设置,无需用户输入。
+**A5 差异**: A5 资源池部署时请求体须补充 A5 特殊字段(`workload_type="LWS"` 等,见 4.5 与 reference §12;`async_scheduling=true` 所有芯片骨架默认注入,非 A5 特有)——方式 A 用 `--chip-model a5` 自动注入;方式 B 控制台自动生成。详细字段映射与 PD 三角色配置见 `references/modelarts-console-guide.md`。
+
+**预热字段**：请求体改写（`image.os_warm_up_name`/`model.source_name`/`custom_spec`）见 4.5 与 `references/model-image-warmup-guide.md` §5/§6；不使用预热时严格维持本表映射不变。

@@ -11,7 +11,7 @@
         --token <token> --model <MODEL_NAME> --prompt "你好,请介绍一下你自己"
 
     # 可选参数
-    --max-tokens 256       # 最大生成 token 数(默认 256)
+    --max-tokens 512       # 最大生成 token 数(默认 512;思考模型需预留 reasoning 预算)
     --temperature 0.7     # 采样温度(默认 0.7)
 
 依赖: pip install requests
@@ -28,7 +28,8 @@ def parse_args():
     parser.add_argument("--token", default="", help="推理请求认证 token(ModelArts 在线服务需配置)")
     parser.add_argument("--model", required=True, help="模型名(与启动脚本 --served-model-name 一致)")
     parser.add_argument("--prompt", default="你好,请介绍一下你自己", help="测试 prompt")
-    parser.add_argument("--max-tokens", type=int, default=256, help="最大生成 token 数")
+    parser.add_argument("--max-tokens", type=int, default=512,
+                        help="最大生成 token 数(思考模型建议 >=512,过小会被 reasoning 占满导致 content 为空)")
     parser.add_argument("--temperature", type=float, default=0.7, help="采样温度")
     if len(sys.argv) == 1:
         parser.print_help()
@@ -64,7 +65,19 @@ def main():
         sys.exit(f"[错误] HTTP {resp.status_code}: {resp.text}")
 
     data = resp.json()
-    content = data.get("choices", [{}])[0].get("message", {}).get("content", "")
+    choice = data.get("choices", [{}])[0]
+    message = choice.get("message", {}) or {}
+    content = message.get("content")
+    if not content:
+        usage = data.get("usage", {}) or {}
+        reasoning_tokens = (usage.get("completion_tokens_details") or {}).get("reasoning_tokens")
+        reasoning = message.get("reasoning") or ""
+        print("[警告] 返回内容为空(content=None),可能全部 token 被思考链(reasoning)占用")
+        print(f"  finish_reason={choice.get('finish_reason')!r} "
+              f"completion_tokens={usage.get('completion_tokens')} reasoning_tokens={reasoning_tokens}")
+        if reasoning:
+            print(f"  reasoning(前 200 字): {reasoning[:200]}")
+        sys.exit("[提示] 请增大 --max-tokens 后重试(思考模型建议 >=512)")
     print("[OK] 推理结果:")
     print(content)
 

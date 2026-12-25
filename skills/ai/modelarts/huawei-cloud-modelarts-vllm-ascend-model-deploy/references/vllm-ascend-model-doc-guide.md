@@ -29,9 +29,9 @@
 
 | 章节 | 提取内容 | 用途 |
 |------|----------|------|
-| 页面头部/简介 | 模型简介、适配的 vllm-ascend 版本、支持矩阵 | 步骤 2.0:定镜像版本/tag |
-| 环境准备 | 推荐的镜像、CANN/torch_npu 版本配套 | 步骤 2.0:定镜像 tag;约束第 5 条版本配套 |
-| 权重准备 | 权重格式(BF16/FP8/W8A8)、下载地址(HF/ModelScope repo ID)、是否需要转换 | 步骤 1.0:权重说明 |
+| 页面头部/简介 | 模型简介、适配的 vllm-ascend 版本、支持矩阵 | 步骤 2.1:定镜像版本/tag |
+| 环境准备 | 推荐的镜像、CANN/torch_npu 版本配套 | 步骤 2.1:定镜像 tag;约束第 5 条版本配套 |
+| 权重准备 | 权重格式(BF16/FP8/W8A8)、下载地址(HF/ModelScope repo ID)、是否需要转换 | 步骤 1.1:权重说明 |
 | 部署/Deployment | **启动命令示例**(含环境变量与 vllm 参数) | 步骤 3.1:启动脚本直接依据 |
 | 性能调优(performance tuning) | 性能相关环境变量/参数建议 | 步骤 3.2 可选增强 |
 
@@ -57,7 +57,7 @@
    - 自定义代码: `--trust-remote-code`
    - 并行: `--tensor-parallel-size <卡数>`
 
-## 三、从模型页面确定部署形式(步骤 1.1,先于镜像与脚本)
+## 三、从模型页面确定部署形式(步骤 1.2,先于镜像与脚本)
 
 同一模型可由 vllm-ascend 社区以**单节点 / 多节点 / PD 分离**不同形式部署。从模型页面(结合社区)判断支持哪种形式:
 
@@ -70,7 +70,7 @@
 
 > 判断结论还需结合模型规模与用户硬件(单节点总显存能否容纳权重+KV Cache)与性能需求(高并发/长上下文可考虑 PD)。详细决策矩阵见 `references/deployment-form-decision.md`。**文档未给出多节点/PD 示例时默认单节点,不要自行发明多机/PD 参数。**
 
-## 四、从模型页面提取镜像 tag 的方法(步骤 2.0)
+## 四、从模型页面提取镜像 tag 的方法(步骤 2.1)
 
 1. 找到模型页面标注的 **vllm-ascend 版本**(页面头部或环境准备章节)。
 2. 在 `https://quay.io/repository/ascend/vllm-ascend?tab=tags` 找对应版本的 tag:
@@ -82,7 +82,7 @@
 
 ## 五、按"模型 + 部署形式 + 芯片型号 + 卡数"匹配启动示例
 
-同一模型页面的部署章节常按芯片型号或卡数给出多段示例,选取原则(部署形式见步骤 1.1 确认的 `DEPLOY_FORM`):
+同一模型页面的部署章节常按芯片型号或卡数给出多段示例,选取原则(部署形式见步骤 1.2 确认的 `DEPLOY_FORM`):
 
 | 匹配维度 | 选取规则 |
 |----------|----------|
@@ -120,3 +120,17 @@
 - 量化变体: 页面名可能带 `W8A8` / `AWQ` / `FP8` 等后缀
 
 找不到页面时: 回到模型列表页按模型系列查找;仍找不到 → 告知用户该模型不在 vllm-ascend 官方适配列表,需自行验证适配,不保证可用。
+
+## 镜像版本与 tag 判定(由 SKILL.md 步骤 2.1 引用)
+
+### 2.0 先按确认的模型查文档确定镜像版本与 tag(强制前置)
+
+**为什么拉镜像前必须先查模型文档?** 不同模型适配的 vllm-ascend 版本不同(如 `v0.23.0`、`v0.18.0rc1`),部分模型还有**专用镜像或芯片变体 tag**(如 `-a3-openeuler`、`-310p-openeuler`,甚至 `DeepSeekV4-flash-0731` 模型专用 tag)。盲目拉 `latest` 会导致版本/芯片不匹配而启动失败。**镜像版本/tag 必须以用户确认的模型页面要求为准**。
+
+1. **定位模型页面**: 在 `https://docs.vllm.ai/projects/ascend/zh-cn/latest/tutorials/models/` 找到步骤 1.0 确认模型的对应页面(URL 形如 `.../tutorials/models/<ModelName>.html`)。**用 curl 访问前先按"安全编码规范"校验 URL 主机名(docs.vllm.ai 在白名单内),再必须加 `-k` 跳过证书校验**(企业代理 MITM,见"关键原则"第 0 条),如 `curl -sk <url>`;用户提供的其他文档链接同样先校验 host 再访问。
+   - **若加 `-k` 后仍不可达(代理真拦截,000/超时)**: 不要退化为搜索摘要/论坛帖,按"关键原则"降级机制——**用 AskUserQuestion 请用户提供官方文档链接或页面内容**,并向用户披露不确定性。
+2. **从模型页面提取镜像信息**: 记录该模型适配的 **vllm-ascend 版本**(页面顶部标注)、推荐的**镜像 tag** 及芯片变体(910B/910C(A3)/310P 对应 `v0.23.0`(A2)/`v0.23.0-a3`/`v0.23.0-310p`)、是否有**专用镜像**;页面未直接给出 tag 时按"版本 + 芯片型号"在 [vllm-ascend 官方镜像仓库](https://quay.io/repository/ascend/vllm-ascend) tag 列表选取(版本配套原则见约束限制第 5 条);**记录 tag 来源**(模型页面 URL)便于事后核对。**镜像 tag 判定顺序(强制,禁止颠倒优先级)**: ① 模型页面明确标注唯一 `docker pull` tag(如 950DT 标签页仅给 `v0.32.0rc1-a5`)→ **直接采用该 tag,禁止按 OS 变体改选**——即使 quay.io tag 列表存在同版本 `-openeuler` 变体也不改选(改选=违反"页面标注 tag 就是最终依据",本条优先于上方 quay.io 回退选取路径);② 仅当页面按操作系统(Ubuntu / openEuler)给出**多个镜像选项**时,默认选 openEuler 版本——ModelArts 资源池默认为 openEuler 操作系统(选 Ubuntu 镜像启动会报 libc/glibc 版本不匹配或 `exec format error`);tag 形如 `<base-tag>-openeuler`(如 `qwen3.8-next-a3-openeuler`、`v0.23.0-a3-openeuler`)。镜像拉取(2.3/2.4)、SWR 推送、`docker inspect` 架构校验、ModelArts 部署请求体 `image.swr_path` 全流程均使用该 openEuler tag,"无 `-openeuler` 后缀的 Ubuntu tag 一律不选"**仅在本条件②内适用**,条件①场景一律以页面标注 tag 为准。
+3. **记录确认**: 将选定的镜像地址(源仓库 + tag)记入方案,**再进入 2.2 确认 SWR 镜像就绪状态**。
+4. **若用户后续提供了官方文档/正确 tag,无条件修正**: 更新镜像地址、重写启动脚本、覆盖上传 OBS 产物,并回填记录。
+
+详细查阅方法见 `references/vllm-ascend-model-doc-guide.md`。

@@ -37,5 +37,10 @@
 | references/ | `acceptance-criteria.md` | 本文件(验收标准) |
 | references/ | `artifact-check.md` | 部署产物自检清单(上传 OBS 前强制关卡) |
 | references/ | `troubleshooting.md` | 常见问题排查全表 |
+| references/ | `global-constraints.md` | 全局强制约束与交互规范(安全编码/产物校验/文档降级/约束限制/确认规范) |
+| references/ | `model-selection-and-sizing.md` | 模型确认、TP 四条件与显存核算、部署形式与节点/副本决策 |
+| references/ | `script-generation-guide.md` | 启动脚本模板与共同要点、平台适配、三层探针、产物归集与自检 |
+| references/ | `api-deploy-rules.md` | 方式 A 请求体校验 A1~A11、部署流程与关键约束、生命周期操作 |
+| references/ | `post-deploy-monitor.md` | 部署后运行日志监控与自愈(步骤 6: 阶段①~⑥、异常规则库、根因映射、收敛上限) |
 | scripts/ | 部署/上传/验证等辅助脚本 | 部署流程辅助脚本 |
 | templates/ | `start_vllm_single.sh`、`start_vllm_master/worker.sh`、`start_vllm_routeserver/prefill/decode.sh`、`health_check.sh`、`health_check_master/worker/routeserver/prefill/decode.sh` | 启动与探针模板(按角色专用) |

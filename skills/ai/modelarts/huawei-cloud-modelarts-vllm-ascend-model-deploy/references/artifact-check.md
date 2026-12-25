@@ -1,6 +1,6 @@
 # 部署产物自检清单(artifact-check)
 
-本文件定义 ModelArts 部署产物(single=`start_vllm.sh`/`health_check.sh`;multi_node=`start_vllm_master/worker.sh`+`health_check_master/worker.sh`;pd=`start_vllm_routeserver/prefill/decode.sh`+`health_check_routeserver/prefill/decode.sh`+`get_master_ip.py`)在**上传 OBS 前的强制自检关卡**(SKILL.md 步骤 3.4)。自检依据: **华为云官方最佳实践《从 vLLM-Ascend 开源社区获取模型部署在 ModelArts 推理平台》(modelarts_10_3121)+ vllm-ascend 模型适配文档(该模型页面)**。
+本文件定义 ModelArts 部署产物(single=`start_vllm.sh`/`health_check.sh`;multi_node=`start_vllm_master/worker.sh`+`health_check_master/worker.sh`;pd=`start_vllm_routeserver/prefill/decode.sh`+`health_check_routeserver/prefill/decode.sh`+`get_master_ip.py`)在**上传 OBS 前的强制自检关卡**(SKILL.md 步骤 3.5)。自检依据: **华为云官方最佳实践《从 vLLM-Ascend 开源社区获取模型部署在 ModelArts 推理平台》(modelarts_10_3121)+ vllm-ascend 模型适配文档(该模型页面)**。
 
 > **执行方式(强制)**: 产物生成后、上传 OBS 前,运行 `scripts/check_artifacts.py` 自动静态校验:
 > ```bash
@@ -51,7 +51,7 @@
 | H32 | 混合 Mamba 模型 max-num-batched-tokens >= block_size(分级) | 提供 `--block-size` 时逐 vllm 承载脚本精确比较,任一 < block_size → **FAIL**;未提供时混合 Mamba 模型按已知版本最大对齐值(v0.23=1536/v0.30=896,取 1536)做保守下限校验,任一显式值 < 1536 → **FAIL**(decode 512 即被拦截),通过时 WARN 提示取得精确值(取值优先级: 镜像版本速查/镜像内 vllm-ascend 源码/首启日志,首次部署也可得) | 混合 Mamba+Attention 架构(如 Qwen3.8-27B)decode `--max-num-batched-tokens 512` < block_size 1536,启动断言 `In Mamba cache align mode, block_size must be <= max_num_batched_tokens` 崩溃 |
 | H33 | 稠密(非 MoE)模型 PD 独立引擎 | pd 形式且未提供 `--moe-config` 时,prefill/decode 脚本 `PREFILL_DP_SIZE`/`DECODE_DP_SIZE` 默认值必须为 1——vLLM 非 MoE DP 引擎被强制独立(core.py `data_parallel_size=1`),单引擎跨实例 DP 仅 MoE 可用(须 `--moe-config` 声明);稠密多 P/多 D 经单元 count 承载(每实例完整 API server,routeserver 路由全部实例) | 稠密模型(实测 Qwen3.8-27B BF16 3P1D 单引擎 DP=3)握手后 `ValueError: KV transfer 'prefill' config has a conflicting data parallel size. Expected 1, but got 3` 崩溃 |
 | H34 | API 节点省略 `--data-parallel-start-rank` | multi_node 校验 `start_vllm_master.sh`,pd 校验 `start_vllm_prefill.sh`/`start_vllm_decode.sh`(组内 rank 0 头实例即 API 节点;worker 豁免): 传 `--data-parallel-start-rank` 时必须由 `DP_START_RANK>0` 条件包裹经 `DP_ARGS+=(...)` 追加,禁止在 `DP_ARGS=(...)` 数组字面量内无条件传入 | vLLM ≥0.30.0 对"start_rank 已设且非 headless"的节点推断 external/hybrid LB,dp_local=1 时自动切 external LB,远端 `--headless` 引擎被拒 `RuntimeError: Remote engine N must not use --headless in external or hybrid dp lb mode` |
-| H35 | max_model_len 实测上限对照 | 提供 `--max-model-len-cap`(同模型同拓扑引擎实测上限,来源: 引擎报错 `estimated maximum model length is Z` 反推/排查表已知锚点,如 GLM-5.2-w8a8c8 TP16=30080)时,逐 vllm 承载脚本校验 `MAX_MODEL_LEN` 默认值 ≤ 上限,超出 **FAIL**(建议留余量,如 cap−1024);未提供时 PASS 并提示已有实测上限时建议提供。"剩余 KV ≥ 1GB"(H12/1.1 公式)与 max_model_len 无关——vLLM 启动硬校验要求单卡 KV cache 装下至少 1 条 max_model_len 请求,文档示例值本身也可能超实测上限(实测 GLM-5.2-w8a8c8 TP16: 剩余 KV 1.56GiB ≥ 1GB 过公式,32768 单请求需 1.69GiB≈53.4KB/token/卡,差 0.13GiB 即崩,1P1D/2P2D 均复现) | 启动即崩 `To serve at least one request with the model's max seq len (N), X GiB is needed, larger than the available KV cache memory (Y GiB)`,实例反复重启直至部署失败 |
+| H35 | max_model_len 实测上限对照 | 提供 `--max-model-len-cap`(同模型同拓扑引擎实测上限,来源: 引擎报错 `estimated maximum model length is Z` 反推/排查表已知锚点,如 GLM-5.2-w8a8c8 TP16=30080)时,逐 vllm 承载脚本校验 `MAX_MODEL_LEN` 默认值 ≤ 上限,超出 **FAIL**(建议留余量,如 cap−1024);未提供时 PASS 并提示已有实测上限时建议提供。"剩余 KV ≥ 1GB"(H12/1.2 公式)与 max_model_len 无关——vLLM 启动硬校验要求单卡 KV cache 装下至少 1 条 max_model_len 请求,文档示例值本身也可能超实测上限(实测 GLM-5.2-w8a8c8 TP16: 剩余 KV 1.56GiB ≥ 1GB 过公式,32768 单请求需 1.69GiB≈53.4KB/token/卡,差 0.13GiB 即崩,1P1D/2P2D 均复现) | 启动即崩 `To serve at least one request with the model's max seq len (N), X GiB is needed, larger than the available KV cache memory (Y GiB)`,实例反复重启直至部署失败 |
 
 > **预热模式专项校验(强制,`MODEL_WARMUP_MODE ∈ {create, prewarmed}` 时)**: prefill/decode 的 `custom_spec` **必须**由 `scripts/compute_custom_spec.py` 计算并校验,禁止手算后直接写请求体:
 > ```bash
@@ -84,12 +84,12 @@
 
 ## 三、自检结果处置(强制)
 
-1. **FAIL = 0 且通过全部硬性检查** → 可上传 OBS(进入 SKILL.md 步骤 3.4 上传)。
+1. **FAIL = 0 且通过全部硬性检查** → 可上传 OBS(进入 SKILL.md 步骤 3.5 上传)。
 2. **任一 FAIL** → **禁止上传**。按检查项修复产物(转 LF、改 bash 数组、补权重自检、补探针、补模型文档参数等)后**重新运行自检**,直至全部硬性通过。
 3. **WARN(软性)** → 不阻断上传,但 agent 必须向用户**披露提示项**(性能优化建议),由用户决定是否调整;若调整则重新生成产物并重跑自检。
 
 ## 四、自检与部署验收的关系
 
 - 本自检是**部署前**的产物级检查(静态,本地执行);
-- 部署后仍有**运行时验收**(SKILL.md 步骤 5/6: `RUNNING` 状态 + OpenAI 兼容调用验证,见 `references/acceptance-criteria.md`);
+- 部署后仍有**运行时验收**(SKILL.md 步骤 5/7: `RUNNING` 状态 + OpenAI 兼容调用验证,见 `references/acceptance-criteria.md`;步骤 6 运行日志监控与自愈见 `references/post-deploy-monitor.md`);
 - 自检通过 ≠ 部署成功;但自检是部署成功的前置保障,硬性项不通过时部署必然失败或反复重启。

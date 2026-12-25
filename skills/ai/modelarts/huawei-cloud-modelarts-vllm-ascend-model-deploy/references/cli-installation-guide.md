@@ -149,7 +149,7 @@ hcloud ModelArts ListWorkspaces --cli-region=cn-north-4 --project_id=<PROJECT_ID
 | `insufficient permissions` | IAM 权限不足 | 添加所需 IAM 策略（见 `references/iam-policies.md`） |
 | `region not found` | 区域 ID 不正确 | 使用正确的区域 ID（如 cn-north-4） |
 | `connection timeout` | 网络问题或代理配置 | 检查网络连接，必要时配置代理 |
-| `param error` | CLI 参数格式错误 | 回退到本 skill 的 Python 脚本方式（见 SKILL.md 步骤 4.3） |
+| `param error` | CLI 参数格式错误 | 回退到本 skill 的 Python 脚本方式（见 SKILL.md 步骤 4.5） |
 
 ---
 

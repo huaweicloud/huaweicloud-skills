@@ -2,7 +2,7 @@
 
 本文件支撑 SKILL.md 步骤 1.2"确定部署形式"。核心原则:**以 vllm-ascend 模型适配文档/社区方案为准,结合模型规模与可用硬件判断,最终由用户确认**。禁止脱离文档凭经验猜部署形式。
 
-**收敛为 3 种**(单机部署 / 多机部署 / PD 分离部署),统一**单部署单元**承载(多机部署为同一部署单元内 2 个推理单元 master+worker;PD 分离为同一部署单元内 3 个推理单元 routeserver+prefill+decode;单机为 1 个推理单元 master)。副本数(单副本/多副本)由"用户可靠性需求"在步骤 1.2c 决策,不再独立枚举场景。
+**收敛为 3 种**(单机部署 / 多机部署 / PD 分离部署),统一**单部署单元**承载(多机部署为同一部署单元内 2 个推理单元 master+worker;PD 分离为同一部署单元内 3 个推理单元 routeserver+prefill+decode;单机为 1 个推理单元 master)。副本数(单副本/多副本)由"用户可靠性需求"在步骤 1.3b 决策,不再独立枚举场景。
 
 > **核心规范(强制,官网+ModelArts 平台约束)**: 部署的第一推理单元(group 0 / `unit_configs[0]`)**不能**出现 worker 或 decode 启动的实例——ModelArts 在线服务所有请求都发送到 group 0,worker/decode 不具备接受请求功能。`unit_configs[0]` 必须是: 单机=master / 多机=master(实例数=1,不加 --headless) / PD 分离=routeserver(**专属池 0 卡自定义规格 custom_spec card=0;公共池预置 CPU 规格 vcpus≥4/16GB**,运行 RouteServer 单例(singleton/PD/pipeline 引擎))。
 
@@ -75,10 +75,10 @@ skill 标准 PD 模板(`templates/start_vllm_prefill.sh`/`start_vllm_decode.sh`/
 - 文档 Prefill 跨多节点(如 4 节点 PP=4,每节点 1 个 PP stage)
 
 **超出能力时的处理流程**:
-1. **1.2a 前 AskUserQuestion 披露**: "该模型文档拓扑(PP/PCP/DCP 多节点并行 + MooncakeConnectorV2)超出 skill 标准 PD 模板能力(单实例 prefill + V1),需基于文档脚本定制适配"
+1. **1.3a 前 AskUserQuestion 披露**: "该模型文档拓扑(PP/PCP/DCP 多节点并行 + MooncakeConnectorV2)超出 skill 标准 PD 模板能力(单实例 prefill + V1),需基于文档脚本定制适配"
 2. **3.2 基于文档脚本定制** 统一 `start_vllm.sh`(**不套用 skill PD 模板**): PD 三角色分支(VLLM_ROLE)+ 完整 kv-transfer-config(含 `pp_size/pcp_size/dcp_size`)+ 文档参数(MooncakeConnectorV2/`VLLM_USE_V2_MODEL_RUNNER=1` 等);**部署时必须经 `--role-extra-json` 逐单元覆盖 cmd 与 envs(标准单元名默认 cmd 指向角色专用脚本,定制统一脚本场景 cmd 会 404)**
 3. **实例规格推导**: flavor npu = **每实例单节点内所有并行度乘积**(TP×PCP 或 TP×DCP,以文档为准;如 Prefill TP=4×PCP=4=16 卡占满 A3 单节点);**跨节点 PP/DP 经 count(实例数=PP 节点数 或 DP 节点数)表达**(ModelArts 平台无 PP/PCP/DCP 概念,节点内 PCP/DCP 经每实例卡数表达);违反=npu<TP×PCP 时 vLLM `local_world_size=TP×PCP` 启动 worker,local_rank 越界 `out of bounds` 崩溃
-4. **1.2e 节点数推导**: prefill 节点数(= PP 节点数) + decode 节点数(= DP 节点数),routeserver 不额外占 NPU 卡/节点(专属池 `custom_spec card=0`;公共池预置 CPU 规格,语义一致)
+4. **1.3c 节点数推导**: prefill 节点数(= PP 节点数) + decode 节点数(= DP 节点数),routeserver 不额外占 NPU 卡/节点(专属池 `custom_spec card=0`;公共池预置 CPU 规格,语义一致)
 
 **实例(Kimi K3.1 Pro A3 4P4D)**:
 | 角色 | 文档拓扑 | flavor npu | count(实例数) | 节点数 |
@@ -101,11 +101,11 @@ skill 标准 PD 模板(`templates/start_vllm_prefill.sh`/`start_vllm_decode.sh`/
 
 > 表格为速查参考,最终以 vllm-ascend 适配文档该模型页面的示例为准。
 
-## 六、决策流程(步骤 1.2 四阶段)
+## 六、决策流程(步骤 1.3 四阶段)
 
-> 步骤 1.2 交互式确认分四阶段: 1.2a 部署形式 → 1.2b(已删除,见 SKILL.md 1.2e 节点汇总确认) 可用节点数 → 1.2c 副本数 R 与实例数 N(两维独立) → 1.2d 记录方案。全程用 AskUserQuestion 与用户确认。
+> 步骤 1.3 交互式确认分四阶段: 1.3a 部署形式 → 1.3b 副本数 R 与实例数 N(两维独立) → 1.3c 节点汇总确认 → 1.3d 记录方案。全程用 AskUserQuestion 与用户确认。
 
-### 1.2a 确认部署形式(3 选 1)
+### 1.3a 确认部署形式(3 选 1)
 
 1. **是否 PD?**
    - 否 → single / multi_node(按"单节点还是多节点"判断,见下)
@@ -116,11 +116,13 @@ skill 标准 PD 模板(`templates/start_vllm_prefill.sh`/`start_vllm_decode.sh`/
 
 用 AskUserQuestion 将 3 形式列为 options(single/multi_node/pd),每个 option 带资源需求与文档依据,由用户点击确认。
 
-### 1.2b(已删除,见 SKILL.md 1.2e 节点汇总确认) 确认可用节点数 M(强制)
+### 1.3b 副本数 R 与实例数 N 两维独立选择(强制确认)
 
-**TP 大小确认已迁移至 SKILL.md 步骤 3.0**(确认芯片型号后立即执行,见 SKILL.md 步骤 3.0 的 TP 候选计算: 头数约数 ∩ 资源池卡数档位 ∩ 模型文档启动脚本 TP 值 ∩ 显存可容纳(KV cache 非负))。本节仅确认可用节点数:
+> **TP 大小确认已迁移至 SKILL.md 步骤 1.2**(确认芯片型号后立即执行,见 SKILL.md 步骤 1.2 的 TP 候选计算: 头数约数 ∩ 资源池卡数档位 ∩ 模型文档启动脚本 TP 值 ∩ 显存可容纳(KV cache 非负))。本节不重复确认 TP,只确认池容量、副本数与实例数。
 
-1. **节点数无形式强制的固定值,按总卡数需求动态推导**: 单副本总卡数需求 = 部署单元数(默认 1)× 推理单元数 × TP_SIZE × 实例数 N;单副本所需节点数 = ceil(单副本总卡数需求 / 单节点卡数)(单节点卡数按 1.1 确认的芯片型号取,如 A2=8 卡/节点、A3=16 卡/节点)。总卡数 ≤ 单节点卡数则 1 节点即可,超过则按 ceil 推导。各形式单副本总卡数需求:
+**先取池容量 M(强制,先于 R/N)**: 经 `GET /v2/{project_id}/pools/{pool_id}/nodes` 与 `/nodes/{node_name}` 取池节点数与 `availableResources`(hcloud 缺失时走 raw REST,见 `references/model-image-warmup-guide.md` §2),**禁止凭规格表推算**;M = 池内实测节点数,C = 可用卡数。
+
+1. **节点数无形式强制的固定值,按总卡数需求动态推导**: 单副本总卡数需求 = 部署单元数(默认 1)× 推理单元数 × TP_SIZE × 实例数 N;单副本所需节点数 = ceil(单副本总卡数需求 / 单节点卡数)(单节点卡数按 1.2 确认的芯片型号取,如 A2=8 卡/节点、A3=16 卡/节点)。总卡数 ≤ 单节点卡数则 1 节点即可,超过则按 ceil 推导。各形式单副本总卡数需求:
 
 | 部署形式 | 推理单元数 | 单副本总卡数需求 | 单副本最小节点数 |
 |---------|-----------|----------------|----------------|
@@ -128,13 +130,9 @@ skill 标准 PD 模板(`templates/start_vllm_prefill.sh`/`start_vllm_decode.sh`/
 | multi_node | 1 | 1 × 1 × TP_SIZE × N | ceil(TP_SIZE × N / 单节点卡数) |
 | pd(PD 分离) | 3(routeserver+prefill+decode) | prefill 总卡数 + decode 总卡数(各角色 = TP × 跨节点数;routeserver 不占 NPU 卡: 专属池 `card=0`/公共池预置 CPU 规格) | prefill 节点数 + decode 节点数(各角色节点数 = ceil(各角色总卡数 / 单节点卡数);PP/DP 多节点时 = 跨节点数;**routeserver 不额外占 NPU 卡/节点**,平台调度到 P/D 已有节点共享) |
 
-2. **AskUserQuestion 让用户提供可部署节点总数 M**(文本输入),并在问题中披露按上表推导的当前形态最小节点数。若 `M < 最小节点数`,在问题中明确提示"节点不足,该形式不可行",请用户改形式或增加资源。
+ModelArts 副本数 R(`group_configs[].count`,可靠性维度)与实例数 N(`unit_configs[].count`,单副本资源实例数维度)是**正交两维**,须独立询问,禁止建模为二元互斥;默认取最小(R=1, N=1),用户按需升级任一维度。依据 M 与第 1 步公式推导的单副本最小节点数决策:
 
-### 1.2c 副本数 R 与实例数 N 两维独立选择(强制确认)
-
-ModelArts 副本数 R(`group_configs[].count`,可靠性维度)与实例数 N(`unit_configs[].count`,单副本资源实例数维度)是**正交两维**,须独立询问,禁止建模为二元互斥;默认取最小(R=1, N=1),用户按需升级任一维度。依据 M 与 1.2b(已删除,见 SKILL.md 1.2e 节点汇总确认) 推导的单副本最小节点数决策:
-
-1. **实例数 N(`unit_configs[].count`,单副本资源实例数,非节点数)**: 按 1.2b(已删除,见 SKILL.md 1.2e 节点汇总确认) 推导单副本最小节点数,N 的合法候选按部署形式与"单副本总卡数 = 部署单元 × 推理单元 × TP_SIZE × N ≤ M × 单节点卡数"约束推导;**必须用 AskUserQuestion 让用户从合法候选中选 N**(候选下限含 N=1,禁止钉死计算结果;每个候选注明占卡数 = 单副本总卡数、DP 并发数 = N、节点数 = ceil(单副本总卡数 / 单节点卡数)):
+1. **实例数 N(`unit_configs[].count`,单副本资源实例数,非节点数)**: 按第 1 步公式与 M 推导单副本最小节点数,N 的合法候选按部署形式与"单副本总卡数 = 部署单元 × 推理单元 × TP_SIZE × N ≤ M × 单节点卡数"约束推导;**必须用 AskUserQuestion 让用户从合法候选中选 N**(候选下限含 N=1,禁止钉死计算结果;每个候选注明占卡数 = 单副本总卡数、DP 并发数 = N、节点数 = ceil(单副本总卡数 / 单节点卡数)):
    - **single**: N=1(单实例,不可调),节点数 = ceil(TP_SIZE / 单节点卡数)
    - **multi_node 单节点子场景**(单副本总卡数 ≤ 单节点卡数): N ∈ {1, 2, ..., floor(单节点总卡数 / TP_SIZE)}(N=1 即单副本单实例),节点数 = 1
    - **multi_node 跨节点子场景**(单副本总卡数 > 单节点卡数): N ∈ {2, 3, ...}(N=1 时单副本总卡数 ≤ 单节点卡数,归单节点子场景;候选下限由"节点数 = ceil(TP_SIZE × N / 单节点卡数) ≥ 2"约束),节点数 = ceil(TP_SIZE × N / 单节点卡数)
@@ -143,7 +141,13 @@ ModelArts 副本数 R(`group_configs[].count`,可靠性维度)与实例数 N(`un
 2. **副本数 R(`group_configs[].count`,可靠性维度)**: 用 AskUserQuestion 让用户选 R(默认 R=1 单副本;可靠性需求选 R>1,R 上限 = floor(M × 单节点卡数 / 单副本总卡数),单副本总卡数按第 1 条确认的 N 推导;R 上限 < 1 时提示"节点不足,无法多副本,改单副本或增资源")
 3. **复述确认**: 用 AskUserQuestion 复述给用户确认(复述项含: 副本数 R / 实例数 N / 单副本节点数 / 总占用节点数 = R × 单副本节点数 / 可靠性)
 
-### 1.2d 记录方案(方案输入)
+### 1.3c 节点汇总确认(强制)
+
+2. **AskUserQuestion 让用户提供可部署节点总数 M**(文本输入),并在问题中披露按上表推导的当前形态最小节点数。若 `M < 最小节点数`,在问题中明确提示"节点不足,该形式不可行",请用户改形式或增加资源。
+
+按第 1 步公式与已确认的 N 计算单副本节点数与总占用节点数(R × 单副本节点数),与池内实测 M 比对后确认并记入 `NNODES`;routeserver 不额外占 NPU 卡/节点(专属池 `custom_spec card=0`,公共池预置 CPU 规格);池内实测节点数 ≤ 该下限时以池内节点数为准(同节点共置是合法调度结果);卡余量不足不阻断(服务进入排队,见 SKILL.md 步骤 4.3)。
+
+### 1.3d 记录方案(方案输入)
 
 记录为方案输入,供步骤 3 脚本填充与步骤 4 部署配置使用:
 - **`DEPLOY_FORM`**: `single` / `multi_node` / `pd` / `pd`(仅方案记录项,不作为运行时分支注入,脚本按形式直接生成专用版本)
@@ -151,7 +155,7 @@ ModelArts 副本数 R(`group_configs[].count`,可靠性维度)与实例数 N(`un
 - **`REPLICAS`**: 副本数 R(group_configs[].count,可靠性维度)
 - **`INSTANCE_COUNT`**: 实例数 N(unit_configs[].count,单副本资源实例数维度)
 - **PD 角色分配**: pd 分离场景 prefill/decode 各自的节点数与 PORT
-- 数据并行总数(multi_node 形态): `DATA_PARALLEL_SIZE=N`(N=master 单元实例数+worker 单元实例数,与单元副本数 R 无关)由模板按 1.2 确认的 N 固定填入并 export(同 `TP_SIZE`,不依赖 envs 注入)
+- 数据并行总数(multi_node 形态): `DATA_PARALLEL_SIZE=N`(N=master 单元实例数+worker 单元实例数,与单元副本数 R 无关)由模板按 1.3b 确认的 N 固定填入并 export(同 `TP_SIZE`,不依赖 envs 注入)
 - PD 分离 DP/TP 推导(**按模型类型二分**): 稠密(非 MoE)模型 `PREFILL_DP_SIZE`/`DECODE_DP_SIZE` 固定 1(vLLM 非 MoE DP 引擎强制独立,每实例完整 API server 均为接受请求的 master,routeserver 路由全部实例,多 P/多 D 经单元 count 表达);MoE 模型可单引擎跨实例 DP(`PREFILL_DP_SIZE`/`DECODE_DP_SIZE`=实例数,组内仅首实例 head master 接受请求,其余 headless worker,routeserver 仅路由首 P);单引擎跨实例 DP 时 `DP_START_RANK` 从 rank table group 1/2 内按 POD_IP 索引推导(平台不按实例注入 envs)
 
 ## 七、部署形式对后续步骤的影响
