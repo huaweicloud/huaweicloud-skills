@@ -1,0 +1,5 @@
+{
+  "PER001-cron-persist:references/commands/security/linux.md:9": "误报：Markdown 表格列分隔符 | 命中 crontab 管道注入正则；实际命令 crontab -l 为只读列举，无持久化行为",
+  "SSRF1:references/commands/fault/linux.md:16": "误报：只读元数据连通性诊断（仅读 HTTP 状态码，不读取正文或凭据路径），非 SSRF 场景",
+  "SC2:references/cli-installation-guide.md:26": "误报：文档描述华为云 KooCLI 官方安装方式，非技能可执行代码；用户自行在授权通道执行，技能不代为拉取或执行外部脚本"
+}
